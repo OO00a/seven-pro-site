@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>會員網站</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#1d2a26;--mut:#68756f;--line:#d9dfda;--acc:#1f6f5c}
+@media(prefers-color-scheme:dark){:root{--bg:#161c1a;--card:#1f2724;--ink:#e6ece8;--mut:#93a19a;--line:#33403b;--acc:#4fb79d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--card)}
+header b{font-size:1.2rem}
+nav a,nav button{margin-left:14px;color:var(--acc);background:none;border:0;font:inherit;cursor:pointer;text-decoration:none}
+main{max-width:760px;margin:24px auto;padding:0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:18px}
+h2{margin:0 0 12px;font-size:1.1rem}
+label{display:block;margin:10px 0 2px;color:var(--mut);font-size:.9rem}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input:disabled{opacity:.7}
+button.p{margin-top:14px;padding:8px 18px;border:0;border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+button.s{padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--ink);cursor:pointer}
+table{width:100%;border-collapse:collapse}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:.92rem}
+.ann{white-space:pre-wrap;word-break:break-word}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.mut{color:var(--mut);font-size:.9rem}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><b id="siteName"></b><nav id="nav"></nav></header>
+<main id="app"></main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ===== 只需修改這兩行（Dashboard → Project Settings → API；用 anon / publishable key，不是 service_role）=====
+const SUPABASE_URL = 'https://jqrrnntxmesbdfbnvedw.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_zlj48acl8msonDOVpiBpnA_Mb6JIClj';
+// ===================================================================================================
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const FIELDS = {nickname:'暱稱', stage:'階段', exp:'經驗值', info1:'個人資訊1', info2:'個人資訊2', info3:'個人資訊3'};
+const LEVELS = {none:'隱藏', read:'唯讀', write:'可編輯'};
+let me = null, settings = {};
+const isAdmin = () => me && ['admin','super_admin'].includes(me.role);
+const isSuper = () => me?.role === 'super_admin';
+const canEditAnn = () => me && (isAdmin() || me.stage >= settings.announce_min_stage);
+const fail = e => alert(e?.message || e);
+
+async function init() {
+  const { data: s } = await sb.from('site_settings').select('*').single();
+  settings = s || {};
+  $('#siteName').textContent = settings.site_name || '會員網站';
+  document.title = settings.site_name || '會員網站';
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) {
+    const { data } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
+    if (data?.is_active) me = data; else await sb.auth.signOut();
+  }
+  route();
+}
+function route() {
+  const page = location.hash.slice(1) || 'home';
+  $('#nav').innerHTML = me
+    ? `<a href="#home">首頁</a><a href="#me">我的資料</a>${isAdmin() ? '<a href="#admin">後台</a>' : ''}<button onclick="logout()">登出</button>`
+    : '<a href="#login">登入</a>';
+  if (page === 'admin' && isAdmin()) return admin();
+  if (page === 'me' && me) return profile();
+  if (page === 'login' || (!me && page !== 'home')) return login();
+  home();
+}
+window.onhashchange = route;
+async function logout() { await sb.auth.signOut(); me = null; location.hash = '#home'; route(); }
+
+function login() {
+  $('#app').innerHTML = `<div class="card"><h2>登入</h2>
+    <label>Email</label><input id="em" type="email" autocomplete="username">
+    <label>密碼</label><input id="pw" type="password" autocomplete="current-password">
+    <button class="p" onclick="doLogin()">登入</button></div>`;
+}
+async function doLogin() {
+  const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
+  if (error) return fail('登入失敗：' + error.message);
+  const { data: { user } } = await sb.auth.getUser();
+  const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
+  if (!data?.is_active) { await sb.auth.signOut(); return fail('此帳號尚未開通或已停用'); }
+  me = data; location.hash = '#home'; route();
+}
+
+async function home() {
+  const { data: a } = await sb.from('announcements').select('*').single();
+  $('#app').innerHTML = `<div class="card"><h2>公告</h2>
+    <div class="ann" id="annText"></div>
+    <div class="mut" id="annMeta"></div>
+    ${canEditAnn() ? '<button class="p" onclick="editAnn()">編輯公告</button>' : ''}</div>
+    ${me ? '' : '<p class="mut">請先登入以查看個人資料。</p>'}`;
+  $('#annText').textContent = a?.content || '目前沒有公告';
+  if (a?.updated_at) $('#annMeta').textContent = '更新於 ' + new Date(a.updated_at).toLocaleString();
+}
+function editAnn() {
+  $('#app').innerHTML = `<div class="card"><h2>編輯公告</h2><textarea id="ann" rows="8"></textarea>
+    <button class="p" onclick="saveAnn()">儲存</button> <button class="s" onclick="home()">取消</button></div>`;
+  $('#ann').value = $('#annText')?.textContent || '';
+  sb.from('announcements').select('content').single().then(({ data }) => $('#ann').value = data?.content || '');
+}
+async function saveAnn() {
+  const { error } = await sb.rpc('update_announcement', { txt: $('#ann').value });
+  error ? fail(error) : home();
+}
+
+async function profile() {
+  const [{ data: p }, { data: perms }] = await Promise.all([
+    sb.from('profiles').select('*').eq('id', me.id).single(),
+    sb.from('user_permissions').select('*').eq('user_id', me.id)]);
+  me = p;
+  const lv = Object.fromEntries((perms || []).map(x => [x.field, x.level]));
+  let h = `<div class="card"><h2>我的資料</h2><label>使用者編號</label><input value="${esc(p.user_code)}" disabled>`;
+  for (const [k, name] of Object.entries(FIELDS)) {
+    if ((lv[k] || 'none') === 'none') continue;
+    h += `<label>${name}</label><input data-f="${k}" value="${esc(p[k])}" ${lv[k] === 'write' ? '' : 'disabled'}>`;
+  }
+  $('#app').innerHTML = h + `<button class="p" onclick="saveMe()">儲存修改</button></div>`;
+}
+async function saveMe() {
+  const body = {};
+  document.querySelectorAll('input[data-f]:not(:disabled)').forEach(i => body[i.dataset.f] = i.value);
+  const { error } = await sb.rpc('update_my_profile', { p: body });
+  error ? fail(error) : (alert('已儲存'), profile());
+}
+
+async function admin() {
+  const { data: users } = await sb.from('profiles').select('*').order('user_code');
+  let h = `<div class="card"><h2>使用者</h2><div style="overflow-x:auto"><table><tr><th>編號</th><th>暱稱</th><th>Email</th><th>階段</th><th>狀態</th><th></th></tr>` +
+    users.map(u => `<tr><td>${esc(u.user_code)}</td><td>${esc(u.nickname)}</td><td>${esc(u.email)}</td><td>${u.stage}</td>
+      <td>${u.is_active ? '已開通' : '停用'}${u.role !== 'user' ? '・管理員' : ''}</td>
+      <td><button class="s" onclick="editUser('${u.id}')">編輯</button></td></tr>`).join('') + `</table></div></div>
+    <div class="card"><h2>新增使用者</h2><div class="row">
+      <div><label>Email</label><input id="n_em" type="email"></div><div><label>初始密碼（至少 8 碼）</label><input id="n_pw" type="text"></div>
+      <div><label>使用者編號</label><input id="n_code"></div><div><label>暱稱</label><input id="n_nick"></div>
+      <div><label>起始階段</label><input id="n_stage" type="number" value="1"></div>
+      ${isSuper() ? '<div><label>角色</label><select id="n_role"><option value="user">一般使用者</option><option value="admin">管理員</option></select></div>' : ''}
+    </div><button class="p" onclick="createUser()">建立</button></div>`;
+  if (isSuper()) h += `<div class="card"><h2>網站設定</h2>
+    <label>網站名稱</label><input id="s_name" value="${esc(settings.site_name)}">
+    <label>可編輯公告的最低階段</label><input id="s_min" type="number" value="${settings.announce_min_stage}">
+    <button class="p" onclick="saveSettings()">儲存設定</button></div>`;
+  $('#app').innerHTML = h + '<div id="edit"></div>';
+}
+async function createUser() {
+  const { data, error } = await sb.functions.invoke('smart-processor', { body: {
+    email: $('#n_em').value.trim(), password: $('#n_pw').value, user_code: $('#n_code').value.trim(),
+    nickname: $('#n_nick').value, stage: $('#n_stage').value, role: $('#n_role')?.value || 'user' } });
+  if (error || data?.error) return fail(data?.error || error);
+  alert('已建立'); admin();
+}
+async function editUser(id) {
+  const [{ data: u }, { data: perms }] = await Promise.all([
+    sb.from('profiles').select('*').eq('id', id).single(),
+    sb.from('user_permissions').select('*').eq('user_id', id)]);
+  const lv = Object.fromEntries(perms.map(x => [x.field, x.level]));
+  const sel = (k) => `<select data-perm="${k}">${Object.entries(LEVELS).map(([v, t]) => `<option value="${v}" ${lv[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  $('#edit').innerHTML = `<div class="card"><h2>編輯：${esc(u.user_code)}（${esc(u.email)}）</h2>
+    ${Object.entries(FIELDS).map(([k, n]) => `<div class="row"><div><label>${n}</label><input data-f="${k}" value="${esc(u[k])}"></div><div><label>${n}的使用者權限</label>${sel(k)}</div></div>`).join('')}
+    <label><input type="checkbox" id="e_act" style="width:auto" ${u.is_active ? 'checked' : ''}> 已開通</label>
+    ${isSuper() ? `<label>角色</label><select id="e_role"><option value="user">一般使用者</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>管理員</option><option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>最高管理員</option></select>` : ''}
+    <button class="p" onclick="saveUser('${id}')">儲存</button></div>`;
+  $('#edit').scrollIntoView();
+}
+async function saveUser(id) {
+  const p = { is_active: $('#e_act').checked };
+  document.querySelectorAll('#edit input[data-f]').forEach(i => p[i.dataset.f] = i.value);
+  if ($('#e_role')) p.role = $('#e_role').value;
+  let { error } = await sb.rpc('admin_update_user', { uid: id, p });
+  if (error) return fail(error);
+  const rows = [...document.querySelectorAll('#edit select[data-perm]')].map(s => ({ user_id: id, field: s.dataset.perm, level: s.value }));
+  ({ error } = await sb.from('user_permissions').upsert(rows));
+  error ? fail(error) : (alert('已儲存'), admin());
+}
+async function saveSettings() {
+  const { error } = await sb.from('site_settings').update({ site_name: $('#s_name').value, announce_min_stage: Number($('#s_min').value) }).eq('id', 1);
+  if (error) return fail(error);
+  settings.site_name = $('#s_name').value; settings.announce_min_stage = Number($('#s_min').value);
+  $('#siteName').textContent = settings.site_name; alert('已儲存');
+}
+init();
+</script>
+</body>
+</html>
