@@ -27,6 +27,8 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-s
 .mut{color:var(--mut);font-size:.9rem}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
 </head>
 <body>
 <header><b id="siteName"></b><nav id="nav"></nav></header>
@@ -63,13 +65,17 @@ async function init() {
   route();
 }
 function route() {
-  const page = location.hash.slice(1) || 'home';
+  const [page, arg] = (location.hash.slice(1) || 'home').split('/');
   $('#nav').innerHTML = me
-    ? `<a href="#home">首頁</a><a href="#me">我的資料</a><a href="#game">遊戲</a><a href="#msg">訊息<span id="badge"></span></a>${isAdmin() ? '<a href="#admin">後台</a>' : ''}<button onclick="logout()">登出</button>`
+    ? `<a href="#home">討論區</a><a href="#ann">公告</a><a href="#me">我的資料</a><a href="#game">遊戲</a><a href="#msg">訊息<span id="badge"></span></a>${isAdmin() ? '<a href="#admin">後台</a>' : ''}<button onclick="logout()">登出</button>`
     : '<a href="#login">登入</a>';
   if (page !== 'game') G = null;
   if (me) badge();
   if (page === 'privacy') return privacy();
+  if (me && page === 'ann') return ann();
+  if (me && page === 'b') return board(+arg);
+  if (me && page === 't') return thread(+arg);
+  if (me && page === 'new') return editor(+arg);
   if (me && page === 'game') return game();
   if (me && page === 'msg') return msgPage();
   if (page === 'admin' && isAdmin()) return admin();
@@ -96,7 +102,7 @@ async function doLogin() {
 }
 
 let posts = [];
-async function home() {
+async function ann() {
   if (!me) { $('#app').innerHTML = '<div class="card"><h2>歡迎</h2><p>請先<a href="#login">登入</a>以查看網站內容。</p></div>'; return; }
   const { data } = await sb.from('posts').select('*').order('created_at', { ascending: false });
   posts = data || [];
@@ -109,14 +115,14 @@ async function home() {
     const d = document.createElement('div'); d.className = 'card';
     d.innerHTML = '<h2></h2><div class="ann"></div><div class="mut"></div>';
     d.children[0].textContent = x.title || '（無標題）';
-    d.children[1].textContent = x.content;
+    renderRich(d.children[1], x.content);
     d.children[2].textContent = `${x.author_name || '管理員'}・${new Date(x.created_at).toLocaleString()}` + (x.updated_at !== x.created_at ? '（已編輯）' : '');
     if (me && (isAdmin() || (me.can_post && x.author_id === me.id))) {
       const b = document.createElement('button'); b.className = 's'; b.textContent = '編輯'; b.onclick = () => editPost(x.id); d.append(b);
     }
     if (isAdmin()) {
       const b = document.createElement('button'); b.className = 's'; b.style.marginLeft = '8px'; b.textContent = '刪除';
-      b.onclick = async () => { if (!confirm('確定刪除這則公告？無法復原')) return; const { error } = await sb.rpc('delete_post', { pid: x.id }); error ? fail(error) : home(); };
+      b.onclick = async () => { if (!confirm('確定刪除這則公告？無法復原')) return; const { error } = await sb.rpc('delete_post', { pid: x.id }); error ? fail(error) : ann(); };
       d.append(b);
     }
     list.append(d);
@@ -124,13 +130,13 @@ async function home() {
 }
 function editPost(id) {
   const x = posts.find(v => v.id === id);
-  $('#app').innerHTML = `<div class="card"><h2>${x ? '編輯公告' : '新增公告'}</h2><label>標題</label><input id="po_t"><label>內容</label><textarea id="po_c" rows="8"></textarea>
-    <button class="p" onclick="savePost(${x ? x.id : 'null'})">儲存</button> <button class="s" onclick="home()">取消</button></div>`;
+  $('#app').innerHTML = `<div class="card"><h2>${x ? '編輯公告' : '新增公告'}</h2><label>標題</label><input id="po_t"><label>內容</label><textarea id="po_c" rows="8"></textarea>${lxBox('po_c')}
+    <button class="p" onclick="savePost(${x ? x.id : 'null'})">儲存</button> <button class="s" onclick="ann()">取消</button></div>`;
   if (x) { $('#po_t').value = x.title; $('#po_c').value = x.content; }
 }
 async function savePost(id) {
   const { error } = await sb.rpc('save_post', { pid: id, p_title: $('#po_t').value, p_content: $('#po_c').value });
-  error ? fail(error) : home();
+  error ? fail(error) : ann();
 }
 
 async function profile() {
@@ -368,7 +374,7 @@ async function msgPage() {
   const { data } = await sb.from('messages').select('*').order('created_at', { ascending: false }).limit(100);
   const rx = (data || []).filter(m => m.recipient_id === me.id), tx = (data || []).filter(m => m.sender_id === me.id);
   $('#app').innerHTML = `<div class="card"><h2>寫訊息</h2><label>收件人的使用者編號</label><input id="m_to">
-    <label>內容（最多 1000 字）</label><textarea id="m_body" rows="4" maxlength="1000"></textarea>
+    <label>內容（最多 1000 字）</label><textarea id="m_body" rows="4" maxlength="1000"></textarea>${lxBox('m_body')}
     <button class="p" onclick="sendMsg()">傳送</button>
     <p class="mut">私訊只有你和收件人看得到，對方不在線也會收到，登入後在這裡查看。詳見<a href="#privacy">隱私權聲明</a>。</p></div>
     <div class="card"><h2>收件匣</h2><div id="m_rx"></div></div><div class="card"><h2>寄件備份</h2><div id="m_tx"></div></div>`;
@@ -378,7 +384,7 @@ async function msgPage() {
       const d = document.createElement('div'); d.style.cssText = 'border-bottom:1px solid var(--line);padding:8px 0';
       d.innerHTML = '<div class="mut"></div><div class="ann"></div>';
       d.children[0].textContent = (rcv ? `來自 ${m.sender_name}（${m.sender_code}）` : `寄給 ${m.recipient_code}`) + '・' + new Date(m.created_at).toLocaleString() + (rcv && !m.read_at ? '・🔵新' : '');
-      d.children[1].textContent = m.body; box.append(d);
+      renderRich(d.children[1], m.body); box.append(d);
     });
   };
   fill('#m_rx', rx, true); fill('#m_tx', tx, false);
@@ -395,6 +401,215 @@ function privacy() {
     <p><b>技術上的限制：</b>私訊以一般文字（未端對端加密）儲存在資料庫服務 Supabase。資料庫的實際維運者在技術上具有存取資料庫的能力；本站不會主動查看私訊，僅在法律要求時才可能配合提供。</p>
     <p><b>保存與刪除：</b>私訊隨帳號刪除一併刪除。如需刪除資料請聯絡網站管理員。</p>
     <p><b>遊戲資料：</b>經驗值由伺服器驗證，時間異常的通關紀錄不會計入。</p></div>`;
+}
+
+// ===== 公式渲染（KaTeX）：使用者文字一律以純文字放入頁面，只有 $…$ 片段交給 KaTeX =====
+const KOPT = { throwOnError: false, trust: false, strict: 'ignore', maxExpand: 500, maxSize: 20 };
+function renderRich(el, text) {
+  el.textContent = ''; let n = 0, last = 0;
+  const re = /\$\$([\s\S]+?)\$\$|\$([^\n$]+?)\$/g, add = t => t && el.append(document.createTextNode(t));
+  for (let m; (m = re.exec(text)) && n < 50;) {
+    add(text.slice(last, m.index)); n++;
+    const sp = document.createElement(m[1] ? 'div' : 'span'); el.append(sp);
+    try { katex.render((m[1] ?? m[2]).replace(/▢/g, ''), sp, { ...KOPT, displayMode: !!m[1] }); } catch (e) { sp.textContent = m[0]; }
+    last = re.lastIndex;
+  }
+  add(text.slice(last));
+}
+
+// ===== LaTeX 工具箱（快捷鍵仿 Equation Editor 3.0；▢ 是待填空格，Tab 跳下一格）=====
+const GN = 'alpha beta chi delta epsilon phi gamma eta iota varphi kappa lambda mu nu omicron pi theta rho sigma tau upsilon varpi omega xi psi zeta'.split(' ');
+const ABC = 'abcdefghijklmnopqrstuvwxyz';
+const UPL = { alpha: 'A', beta: 'B', chi: 'X', epsilon: 'E', eta: 'H', iota: 'I', kappa: 'K', mu: 'M', nu: 'N', omicron: 'O', rho: 'P', tau: 'T', zeta: 'Z' };
+const greek = (i, up) => { const n = GN[i]; if (!up) return n === 'omicron' ? 'o' : '\\' + n + ' '; const b = n.replace('var', ''); return UPL[b] || '\\' + b[0].toUpperCase() + b.slice(1) + ' '; };
+const SYM = { ' ': '\\; ', i: '\\infty ', d: '^\\circ ', a: '\\forall ', e: '\\exists ', t: '\\therefore ', n: '\\nabla ', s: '\\in ', x: '\\times ', m: '\\pm ', l: '\\le ', g: '\\ge ', q: '\\ne ', p: '\\propto ', o: '\\emptyset ', r: '\\partial ', u: '\\cup ', c: '\\cap ', b: '\\subset ', v: '\\vee ', w: '\\wedge ', z: '\\cdot ', f: '\\approx ', y: '\\to ', '=': '\\equiv ' };
+const FEN = { p: '\\left(▢\\right)', b: '\\left[▢\\right]', B: '\\left\\{▢\\right\\}', v: '\\left|▢\\right|', V: '\\left\\|▢\\right\\|', a: '\\left\\langle ▢\\right\\rangle', f: '\\left\\lfloor ▢\\right\\rfloor', C: '\\left\\lceil ▢\\right\\rceil' };
+const DEC = { o: '\\overline{▢}', u: '\\underline{▢}', t: '\\widetilde{▢}', a: '\\widehat{▢}', d: '\\dot{▢}', D: '\\ddot{▢}', v: '\\vec{▢}', l: '\\overleftarrow{▢}', b: '\\overleftrightarrow{▢}', h: '\\overset{\\rightharpoonup}{▢}', g: '\\overset{\\leftharpoonup}{▢}', j: '\\overset{\\rightharpoondown}{▢}', k: '\\overset{\\leftharpoondown}{▢}', m: '\\lim_{▢}' };
+const ENV = { p: 'pmatrix', b: 'bmatrix', B: 'Bmatrix', v: 'vmatrix', V: 'Vmatrix', n: 'matrix', c: 'cases' };
+const mx = (k, R, C) => `\\begin{${ENV[k]}}` + Array.from({ length: R }, () => Array(C).fill('▢').join(' & ')).join(' \\\\ ') + `\\end{${ENV[k]}}`;
+const HELP = ['【樣板】Ctrl+F 分數  Ctrl+/ 斜線分數  Ctrl+R 根號  Ctrl+T,N n次根',
+  'Ctrl+H 上標  Ctrl+L 下標  Ctrl+J 上下標  Ctrl+9 ( )  Ctrl+[ [ ]  Ctrl+Shift+[ { }  Ctrl+\\ | |  Ctrl+Shift+\\ ‖ ‖  Ctrl+, ⟨ ⟩',
+  'Ctrl+M 矩陣（輸入 3x3p；p ( ) b [ ] B { } v | | V ‖ ‖ n 無 c cases）  Ctrl+I ∫  Ctrl+Shift+I 含上下限  Ctrl+S ∑  Ctrl+P ∏  Ctrl+Shift+O ∮  Ctrl+Space 細空白',
+  '【裝飾】Ctrl+E 後按：o 上橫線 u 下橫線 t ~ a ^ d 點 Shift+D 雙點 v → l ← b ↔ h g j k 半箭頭 m lim',
+  '【希臘】Ctrl+G 後按字母（Shift 為大寫）　【符號】Ctrl+K 後按字母（i∞ d° a∀ e∃ t∴ n∇ s∈ x× m± l≤ g≥ q≠ p∝ o∅ r∂ u∪ c∩ b⊂ v∨ w∧ z· f≈ y→ =≡）',
+  'Tab / Shift+Tab 跳到下一個／上一個 ▢；先選取文字再按樣板，會把選取內容放進第一格。',
+  '瀏覽器自己保留的組合（例如 Ctrl+T、Ctrl+N）無法使用，請改點上方按鈕。Mac 用 Cmd 代替 Ctrl。'].join('\n');
+const LXC = [
+  ['符號', Object.entries(SYM).map(([k, v]) => [v, 'Ctrl+K, ' + (k === ' ' ? '空白鍵' : k)])],
+  ['括號', Object.entries(FEN).map(([k, v]) => [v, ({ p: 'Ctrl+9', b: 'Ctrl+[', B: 'Ctrl+Shift+[', v: 'Ctrl+\\', V: 'Ctrl+Shift+\\', a: 'Ctrl+,' })[k] || '僅點選'])],
+  ['分數根號', [['\\frac{▢}{▢}', 'Ctrl+F'], ['{▢}/{▢}', 'Ctrl+/'], ['\\sqrt{▢}', 'Ctrl+R'], ['\\sqrt[▢]{▢}', 'Ctrl+T, N']]],
+  ['上下標', [['^{▢}', 'Ctrl+H', 'x^{▢}'], ['_{▢}', 'Ctrl+L', 'x_{▢}'], ['_{▢}^{▢}', 'Ctrl+J', 'x_{▢}^{▢}']]],
+  ['運算子', [['\\int ', 'Ctrl+I'], ['\\int_{▢}^{▢}', 'Ctrl+Shift+I'], ['\\sum_{▢}^{▢}', 'Ctrl+S'], ['\\prod_{▢}^{▢}', 'Ctrl+P'], ['\\oint_{▢}^{▢}', 'Ctrl+Shift+O'], ['\\lim_{▢}', 'Ctrl+E, M']]],
+  ['裝飾', Object.entries(DEC).filter(([k]) => k !== 'm').map(([k, v]) => [v, 'Ctrl+E, ' + (k === 'D' ? 'Shift+D' : k), v.replace('▢', 'x')])],
+  ['矩陣', [['', 'Ctrl+M 自訂大小'], ...[['p', 2, 2], ['p', 3, 3], ['b', 2, 2], ['b', 3, 3], ['v', 2, 2], ['c', 2, 2]].map(a => [mx(...a), a[0] + ' ' + a[1] + '×' + a[2]])]],
+  ['希臘小寫', [...ABC].map((c, i) => [greek(i, 0), 'Ctrl+G, ' + c])],
+  ['希臘大寫', [...ABC].map((c, i) => [greek(i, 1), 'Ctrl+Shift+G, ' + c])],
+  ['說明', null]];
+let lxPre = null, lxUp = false;
+const lxBox = ta => `<div style="margin-top:10px"><button class="s" type="button" onclick="lxToggle()">🧰 LaTeX 工具箱</button></div>
+  <div id="lxbox" data-ta="${ta}" style="display:none;margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px">
+    <div id="lxtabs" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+    <div id="lxpanel" style="display:flex;flex-wrap:wrap;gap:4px;margin:8px 0;max-height:160px;overflow:auto"></div>
+    <textarea id="lx" rows="3" onkeydown="lxKey(event)" oninput="lxPrev()" placeholder="在此輸入 LaTeX。Ctrl+F 分數、Ctrl+R 根號⋯（完整快捷鍵見「說明」分頁）"></textarea>
+    <div id="lxs" class="mut"></div><div id="lxprev" style="min-height:48px;padding:6px;overflow-x:auto"></div>
+    <button class="p" type="button" onclick="lxOut('$')">插入行內 $…$</button> <button class="s" type="button" onclick="lxOut('$$')">插入區塊 $$…$$</button></div>`;
+function lxToggle() {
+  const b = $('#lxbox'); b.style.display = b.style.display === 'none' ? '' : 'none';
+  if (!$('#lxtabs').children.length) {
+    LXC.forEach((c, i) => { const t = document.createElement('button'); t.type = 'button'; t.className = 's'; t.textContent = c[0]; t.onclick = () => lxTab(i); $('#lxtabs').append(t); });
+    lxTab(0); lxPrev();
+  }
+  $('#lx').focus();
+}
+function lxTab(i) {
+  const box = $('#lxpanel'), items = LXC[i][1]; box.innerHTML = '';
+  if (!items) { box.style.display = 'block'; box.style.whiteSpace = 'pre-wrap'; box.className = 'mut'; box.textContent = HELP; return; }
+  box.style.display = 'flex'; box.style.whiteSpace = ''; box.className = '';
+  items.forEach(it => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 's'; b.title = it[1]; b.style.cssText = 'min-width:44px;padding:4px 8px';
+    b.innerHTML = katex.renderToString((it[2] || it[0] || 'n\\times m').replace(/▢/g, '\\square'), KOPT);
+    b.onclick = () => it[0] ? lxIns(it[0]) : lxMat(); box.append(b);
+  });
+}
+function lxIns(t) {
+  const a = $('#lx'), s = a.selectionStart, e = a.selectionEnd, sel = a.value.slice(s, e);
+  if (sel && t.includes('▢')) t = t.replace('▢', sel);
+  a.setRangeText(t, s, e, 'end');
+  const i = t.indexOf('▢'); if (i >= 0) a.setSelectionRange(s + i, s + i + 1);
+  lxPrev(); a.focus();
+}
+function lxMat() {
+  const g = (prompt('矩陣大小與括號，例如 3x3p（p ( ) b [ ] B { } v | | V ‖ ‖ n 無 c cases）', '3x3p') || '').match(/(\d+)\s*[x*,]\s*(\d+)\s*([pbBvVnc]?)/);
+  if (g) lxIns(mx(g[3] || 'p', Math.min(8, +g[1]), Math.min(8, +g[2])));
+}
+const lxSt = m => { $('#lxs').textContent = m; };
+function lxKey(e) {
+  const a = e.target, k = e.key;
+  if (['Shift', 'Control', 'Alt', 'Meta'].includes(k)) return;
+  if (k === 'Tab' && a.value.includes('▢')) {
+    e.preventDefault();
+    const i = e.shiftKey ? a.value.lastIndexOf('▢', a.selectionStart - 1) : a.value.indexOf('▢', a.selectionEnd);
+    if (i >= 0) a.setSelectionRange(i, i + 1); return;
+  }
+  if (lxPre) {
+    const m = lxPre; lxPre = null; let t = null;
+    if (m === 'g') { const i = ABC.indexOf(k.toLowerCase()); if (k.length === 1 && i >= 0) t = greek(i, lxUp || e.shiftKey); }
+    else if (m === 'k') t = SYM[k];
+    else if (m === 't') t = k.toLowerCase() === 'n' ? '\\sqrt[▢]{▢}' : null;
+    else if (m === 'e') t = DEC[k] || DEC[k.toLowerCase()];
+    e.preventDefault(); lxSt(t ? '' : '無此組合'); if (t) lxIns(t); return;
+  }
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const L = k.toLowerCase(), S = e.shiftKey; let t = null;
+  if (['g', 'k', 't', 'e'].includes(L)) {
+    lxPre = L; lxUp = S; e.preventDefault();
+    lxSt({ g: '希臘字母：請按字母', k: '符號：請按字母', t: '根號：請按 N', e: '裝飾：o u t a d(Shift+D) v l b h g j k m' }[L]); return;
+  }
+  if (L === 'f') t = '\\frac{▢}{▢}'; else if (L === '/') t = '{▢}/{▢}'; else if (L === 'r') t = '\\sqrt{▢}';
+  else if (L === 'h') t = '^{▢}'; else if (L === 'l') t = '_{▢}'; else if (L === 'j') t = '_{▢}^{▢}';
+  else if ('90()'.includes(k) && k.length === 1) t = FEN.p;
+  else if (k === '[') t = FEN.b; else if (k === '{') t = FEN.B; else if (k === '\\') t = FEN.v; else if (k === '|') t = FEN.V;
+  else if (k === ',' || k === '<') t = FEN.a;
+  else if (L === 'i') t = S ? '\\int_{▢}^{▢}' : '\\int ';
+  else if (L === 's') t = '\\sum_{▢}^{▢}'; else if (L === 'p') t = '\\prod_{▢}^{▢}'; else if (L === 'o' && S) t = '\\oint_{▢}^{▢}';
+  else if (k === ' ') t = '\\, ';
+  else if (L === 'm') { e.preventDefault(); return lxMat(); }
+  if (t) { e.preventDefault(); lxIns(t); }
+}
+function lxPrev() {
+  const v = $('#lx').value.replace(/▢/g, '{\\color{#999}\\square}'), p = $('#lxprev'); p.textContent = '';
+  if (!v.trim()) { p.innerHTML = '<span class="mut">（即時預覽）</span>'; return; }
+  try { katex.render(v, p, { ...KOPT, displayMode: true }); } catch (e) { p.textContent = v; }
+}
+function lxOut(d) {
+  const src = $('#lx').value.replace(/▢/g, '').trim(); if (!src) return;
+  const t = $('#' + $('#lxbox').dataset.ta), s = t.selectionStart;
+  t.setRangeText(d === '$$' ? '\n$$\n' + src + '\n$$\n' : '$' + src + '$', s, t.selectionEnd, 'end'); t.focus();
+}
+
+// ===== 分科討論區 =====
+let bTab = 'all';
+async function home() {
+  if (!me) { $('#app').innerHTML = '<div class="card"><h2>歡迎</h2><p>請先<a href="#login">登入</a>以查看網站內容。</p></div>'; return; }
+  const { data: bs } = await sb.from('boards').select('*').order('id');
+  $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${(bs || []).map(b => `<a href="#b/${b.id}" style="padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}</a>`).join('')}</div></div>`;
+}
+async function board(id, tab) {
+  if (tab) bTab = tab;
+  const { data: b } = await sb.from('boards').select('*').eq('id', id).single();
+  if (!b) return home();
+  let q = sb.from('threads').select('id,title,author_name,is_digest,created_at').eq('board_id', id).order('last_reply_at', { ascending: false }).limit(50);
+  if (bTab === 'digest') q = q.eq('is_digest', true);
+  const { data: ts } = await q;
+  $('#app').innerHTML = `<div class="card"><h2>${esc(b.name)}</h2>
+    <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'all')">全部文章</button>
+    <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'digest')">🏆 精華區</button>
+    <button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${id}'">發表文章</button>
+    <a href="#home" style="margin-left:12px">← 全部討論區</a></div>
+    <div class="card">${(ts || []).map(t => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="#t/${t.id}">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</a><div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}</div></div>`).join('') || '<span class="mut">還沒有文章</span>'}</div>`;
+}
+async function thread(id) {
+  const { data: t } = await sb.from('threads').select('*').eq('id', id).single();
+  if (!t) { $('#app').innerHTML = '<div class="card">找不到這篇文章</div>'; return; }
+  const { data: rs } = await sb.from('replies').select('*').eq('thread_id', id).order('created_at').limit(300);
+  const canD = isAdmin() || me.stage >= 10;
+  $('#app').innerHTML = `<div class="card"><a href="#b/${t.board_id}">← 返回看板</a><h2 style="margin-top:10px">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</h2>
+    <div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}${t.is_digest ? '・' + esc(t.digest_by) + ' 收錄' : ''}${t.edited_at ? '・已編輯' : ''}</div>
+    <div class="ann" id="tb" style="margin:12px 0"></div>
+    ${canD ? `<button class="s" onclick="digest(${id},${!t.is_digest})">${t.is_digest ? '移出精華區' : '收錄進精華區'}</button>` : ''}
+    ${t.author_id === me.id ? `<button class="s" style="margin-left:8px" onclick="editThread(${id})">編輯</button>` : ''}${isAdmin() || t.author_id === me.id ? `<button class="s" style="margin-left:8px" onclick="delThread(${id},${t.board_id})">刪除文章</button>` : ''}</div>
+    <div id="rl"></div>
+    <div class="card"><h2>回覆</h2><textarea id="f_b" rows="4"></textarea>${lxBox('f_b')}<button class="p" onclick="reply(${id})">送出回覆</button></div>`;
+  renderRich($('#tb'), t.body);
+  (rs || []).forEach((r, i) => {
+    const d = document.createElement('div'); d.className = 'card'; d.innerHTML = '<div class="mut"></div><div class="ann"></div>';
+    d.children[0].textContent = `#${i + 1}　${r.author_name}・${new Date(r.created_at).toLocaleString()}${r.edited_at ? '・已編輯' : ''}`; renderRich(d.children[1], r.body);
+    if (r.author_id === me.id) { const b = document.createElement('button'); b.className = 's'; b.textContent = '編輯'; b.style.marginRight = '8px'; b.onclick = () => editReply(r.id, id); d.append(b); }
+    if (isAdmin() || r.author_id === me.id) { const b = document.createElement('button'); b.className = 's'; b.textContent = '刪除'; b.onclick = () => delReply(r.id, id); d.append(b); }
+    $('#rl').append(d);
+  });
+}
+async function editor(bid, tid) {
+  let t = null;
+  if (tid) { ({ data: t } = await sb.from('threads').select('*').eq('id', tid).single()); if (!t || t.author_id !== me.id) return home(); }
+  $('#app').innerHTML = `<div class="card"><h2>${t ? '編輯文章' : '發表文章'}</h2><label>標題（最多 100 字，純文字）</label><input id="f_t" maxlength="100">
+    <label>內容（純文字；公式用 $行內$ 或 $$區塊$$）</label><textarea id="f_b" rows="10"></textarea>${lxBox('f_b')}
+    <div style="margin-top:12px"><button class="s" onclick="renderRich($('#pv'), $('#f_b').value)">預覽全文</button> <button class="p" style="margin:0 0 0 8px" onclick="${t ? `saveThread(${t.id})` : `sendThread(${bid})`}">${t ? '儲存' : '發表'}</button> <a href="${t ? '#t/' + t.id : '#b/' + bid}" style="margin-left:12px">取消</a></div>
+    <div id="pv" class="ann" style="margin-top:12px"></div></div>`;
+  if (t) { $('#f_t').value = t.title; $('#f_b').value = t.body; }
+}
+const editThread = id => editor(0, id);
+async function saveThread(tid) {
+  const { error } = await sb.rpc('edit_thread', { tid, p_title: $('#f_t').value, p_body: $('#f_b').value });
+  error ? fail(error) : (location.hash = '#t/' + tid, thread(tid));
+}
+async function editReply(rid, tid) {
+  const { data: r } = await sb.from('replies').select('*').eq('id', rid).single();
+  if (!r || r.author_id !== me.id) return thread(tid);
+  $('#app').innerHTML = `<div class="card"><h2>編輯回覆</h2><textarea id="f_b" rows="6"></textarea>${lxBox('f_b')}
+    <button class="p" onclick="saveReply(${rid},${tid})">儲存</button> <a href="#t/${tid}" style="margin-left:12px">取消</a></div>`;
+  $('#f_b').value = r.body;
+}
+async function saveReply(rid, tid) {
+  const { error } = await sb.rpc('edit_reply', { rid, p_body: $('#f_b').value });
+  error ? fail(error) : thread(tid);
+}
+async function sendThread(bid) {
+  const { data, error } = await sb.rpc('post_thread', { bid, p_title: $('#f_t').value, p_body: $('#f_b').value });
+  error ? fail(error) : (location.hash = '#t/' + data);
+}
+async function reply(tid) {
+  const { error } = await sb.rpc('post_reply', { tid, p_body: $('#f_b').value });
+  error ? fail(error) : thread(tid);
+}
+async function digest(id, flag) { const { error } = await sb.rpc('set_digest', { tid: id, flag }); error ? fail(error) : thread(id); }
+async function delThread(id, bid) {
+  if (!confirm('確定刪除整篇文章與所有回覆？無法復原')) return;
+  const { error } = await sb.rpc('delete_thread', { tid: id }); error ? fail(error) : (location.hash = '#b/' + bid);
+}
+async function delReply(rid, tid) {
+  if (!confirm('確定刪除這則回覆？')) return;
+  const { error } = await sb.rpc('delete_reply', { rid }); error ? fail(error) : thread(tid);
 }
 
 async function createUser() {
