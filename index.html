@@ -164,7 +164,15 @@ async function admin() {
       <label>選擇 CSV 檔（請存成 UTF-8 編碼），或直接貼在下方</label>
       <input type="file" id="b_file" accept=".csv,text/csv" onchange="readCsv(this.files[0])">
       <textarea id="b_text" rows="6"></textarea>
-      <button class="p" onclick="bulk()">開始匯入</button><pre id="b_log" class="mut" style="white-space:pre-wrap"></pre></div>`;
+      <button class="p" onclick="bulk()">開始匯入</button><pre id="b_log" class="mut" style="white-space:pre-wrap"></pre></div>
+    <div class="card"><h2>批量調整欄位權限</h2>
+      <label>套用對象（僅限一般使用者）</label>
+      <select id="pm_target" onchange="pmToggle()"><option value="all">全部一般使用者</option><option value="stage">依階段範圍</option><option value="codes">指定使用者編號</option></select>
+      <div id="pm_stage" class="row" style="display:none"><div><label>階段從</label><input id="pm_min" type="number" value="1"></div><div><label>到</label><input id="pm_max" type="number" value="99"></div></div>
+      <textarea id="pm_codes" rows="3" style="display:none;margin-top:10px" placeholder="U0002, U0003（用逗號或換行分隔）"></textarea>
+      <p class="mut">選擇要設定的權限，選「不更動」的欄位維持原樣：</p>
+      <div class="row">${Object.entries(FIELDS).map(([k, n]) => `<div><label>${n}</label><select data-pm="${k}"><option value="">不更動</option>${Object.entries(LEVELS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>`).join('')}</div>
+      <button class="p" onclick="bulkPerm()">套用</button></div>`;
   if (isSuper()) h += `<div class="card"><h2>網站設定</h2>
     <label>網站名稱</label><input id="s_name" value="${esc(settings.site_name)}">
     <label>可編輯公告的最低階段</label><input id="s_min" type="number" value="${settings.announce_min_stage}">
@@ -217,6 +225,31 @@ async function bulk() {
     log.textContent += `第 ${i + 2} 列 ${o.email || o.user_code || ''}：${err ? '失敗，' + (err.message || err) : '成功'}\n`;
   }
   log.textContent += `\n完成：成功 ${ok} 筆，失敗 ${bad} 筆`;
+}
+function pmToggle() {
+  const t = $('#pm_target').value;
+  $('#pm_stage').style.display = t === 'stage' ? '' : 'none';
+  $('#pm_codes').style.display = t === 'codes' ? '' : 'none';
+}
+async function bulkPerm() {
+  const set = {};
+  document.querySelectorAll('select[data-pm]').forEach(x => { if (x.value) set[x.dataset.pm] = x.value; });
+  if (!Object.keys(set).length) return fail('請至少選擇一個欄位的權限');
+  const t = $('#pm_target').value;
+  let q = sb.from('profiles').select('id,user_code').eq('role', 'user');
+  if (t === 'stage') q = q.gte('stage', Number($('#pm_min').value)).lte('stage', Number($('#pm_max').value));
+  if (t === 'codes') {
+    const codes = $('#pm_codes').value.split(/[\s,，]+/).filter(Boolean);
+    if (!codes.length) return fail('請輸入使用者編號');
+    q = q.in('user_code', codes);
+  }
+  const { data: us, error: e0 } = await q;
+  if (e0) return fail(e0);
+  if (!us.length) return fail('沒有符合條件的使用者');
+  if (!confirm(`將對 ${us.length} 位使用者套用權限變更，確定嗎？`)) return;
+  const rows = us.flatMap(u => Object.entries(set).map(([field, level]) => ({ user_id: u.id, field, level })));
+  const { error } = await sb.from('user_permissions').upsert(rows);
+  error ? fail(error) : alert(`完成：已更新 ${us.length} 位使用者`);
 }
 async function createUser() {
   const { data, error } = await sb.functions.invoke('smart-processor', { body: {
