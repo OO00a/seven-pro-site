@@ -162,7 +162,7 @@ async function admin() {
       <p class="mut">CSV 第一列是欄位名稱。<br>建立帳號：email, password, user_code, nickname, stage, exp, info1, info2, info3<br>更新資料：user_code（或 email）加上要改的欄位；空白儲存格代表不更動。</p>
       <select id="b_mode"><option value="create">批量建立新帳號</option><option value="update">批量更新既有使用者資料</option></select>
       <label>選擇 CSV 檔（請存成 UTF-8 編碼），或直接貼在下方</label>
-      <input type="file" id="b_file" accept=".csv,text/csv" onchange="this.files[0].text().then(t=>$('#b_text').value=t)">
+      <input type="file" id="b_file" accept=".csv,text/csv" onchange="readCsv(this.files[0])">
       <textarea id="b_text" rows="6"></textarea>
       <button class="p" onclick="bulk()">開始匯入</button><pre id="b_log" class="mut" style="white-space:pre-wrap"></pre></div>`;
   if (isSuper()) h += `<div class="card"><h2>網站設定</h2>
@@ -170,6 +170,14 @@ async function admin() {
     <label>可編輯公告的最低階段</label><input id="s_min" type="number" value="${settings.announce_min_stage}">
     <button class="p" onclick="saveSettings()">儲存設定</button></div>`;
   $('#app').innerHTML = h + '<div id="edit"></div>';
+}
+async function readCsv(f) {
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let t;
+  try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch { t = new TextDecoder('big5').decode(buf); }
+  $('#b_text').value = t;
 }
 function parseCSV(t) {
   const rows = []; let r = [], c = '', q = false; t = t.replace(/^\uFEFF/, '');
