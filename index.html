@@ -89,24 +89,40 @@ async function doLogin() {
   me = data; location.hash = '#home'; route();
 }
 
+let posts = [];
 async function home() {
-  const { data: a } = await sb.from('announcements').select('*').single();
-  $('#app').innerHTML = `<div class="card"><h2>公告</h2>
-    <div class="ann" id="annText"></div>
-    <div class="mut" id="annMeta"></div>
-    ${canEditAnn() ? '<button class="p" onclick="editAnn()">編輯公告</button>' : ''}</div>
-    ${me ? '' : '<p class="mut">請先登入以查看個人資料。</p>'}`;
-  $('#annText').textContent = a?.content || '目前沒有公告';
-  if (a?.updated_at) $('#annMeta').textContent = '更新於 ' + new Date(a.updated_at).toLocaleString();
+  const { data } = await sb.from('posts').select('*').order('created_at', { ascending: false });
+  posts = data || [];
+  const canNew = me && (isAdmin() || me.can_post);
+  const mine = me ? posts.filter(x => x.author_id === me.id).length : 0;
+  $('#app').innerHTML = `<div class="card"><h2>公告</h2>${canNew ? `<button class="p" style="margin:0" onclick="editPost()">新增公告</button> ${isAdmin() ? '' : `<span class="mut">已發布 ${mine} / 3 則</span>`}` : '<span class="mut">最新公告在最上面</span>'}</div><div id="plist"></div>${me ? '' : '<p class="mut">請先登入以查看個人資料。</p>'}`;
+  const list = $('#plist');
+  if (!posts.length) list.innerHTML = '<div class="card mut">目前沒有公告</div>';
+  posts.forEach(x => {
+    const d = document.createElement('div'); d.className = 'card';
+    d.innerHTML = '<h2></h2><div class="ann"></div><div class="mut"></div>';
+    d.children[0].textContent = x.title || '（無標題）';
+    d.children[1].textContent = x.content;
+    d.children[2].textContent = `${x.author_name || '管理員'}・${new Date(x.created_at).toLocaleString()}` + (x.updated_at !== x.created_at ? '（已編輯）' : '');
+    if (me && (isAdmin() || (me.can_post && x.author_id === me.id))) {
+      const b = document.createElement('button'); b.className = 's'; b.textContent = '編輯'; b.onclick = () => editPost(x.id); d.append(b);
+    }
+    if (isAdmin()) {
+      const b = document.createElement('button'); b.className = 's'; b.style.marginLeft = '8px'; b.textContent = '刪除';
+      b.onclick = async () => { if (!confirm('確定刪除這則公告？無法復原')) return; const { error } = await sb.rpc('delete_post', { pid: x.id }); error ? fail(error) : home(); };
+      d.append(b);
+    }
+    list.append(d);
+  });
 }
-function editAnn() {
-  $('#app').innerHTML = `<div class="card"><h2>編輯公告</h2><textarea id="ann" rows="8"></textarea>
-    <button class="p" onclick="saveAnn()">儲存</button> <button class="s" onclick="home()">取消</button></div>`;
-  $('#ann').value = $('#annText')?.textContent || '';
-  sb.from('announcements').select('content').single().then(({ data }) => $('#ann').value = data?.content || '');
+function editPost(id) {
+  const x = posts.find(v => v.id === id);
+  $('#app').innerHTML = `<div class="card"><h2>${x ? '編輯公告' : '新增公告'}</h2><label>標題</label><input id="po_t"><label>內容</label><textarea id="po_c" rows="8"></textarea>
+    <button class="p" onclick="savePost(${x ? x.id : 'null'})">儲存</button> <button class="s" onclick="home()">取消</button></div>`;
+  if (x) { $('#po_t').value = x.title; $('#po_c').value = x.content; }
 }
-async function saveAnn() {
-  const { error } = await sb.rpc('update_announcement', { txt: $('#ann').value });
+async function savePost(id) {
+  const { error } = await sb.rpc('save_post', { pid: id, p_title: $('#po_t').value, p_content: $('#po_c').value });
   error ? fail(error) : home();
 }
 
@@ -175,7 +191,7 @@ async function admin() {
       <button class="p" onclick="bulkPerm()">套用</button></div>`;
   if (isSuper()) h += `<div class="card"><h2>網站設定</h2>
     <label>網站名稱</label><input id="s_name" value="${esc(settings.site_name)}">
-    <label>可編輯公告的最低階段</label><input id="s_min" type="number" value="${settings.announce_min_stage}">
+    
     <button class="p" onclick="saveSettings()">儲存設定</button></div>`;
   $('#app').innerHTML = h + '<div id="edit"></div>';
 }
@@ -266,13 +282,13 @@ async function editUser(id) {
   const sel = (k) => `<select data-perm="${k}">${Object.entries(LEVELS).map(([v, t]) => `<option value="${v}" ${lv[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   $('#edit').innerHTML = `<div class="card"><h2>編輯：${esc(u.user_code)}（${esc(u.email)}）</h2>
     ${Object.entries(FIELDS).map(([k, n]) => `<div class="row"><div><label>${n}</label><input data-f="${k}" value="${esc(u[k])}"></div><div><label>${n}的使用者權限</label>${sel(k)}</div></div>`).join('')}
-    <label><input type="checkbox" id="e_act" style="width:auto" ${u.is_active ? 'checked' : ''}> 已開通</label>
+    <label><input type="checkbox" id="e_act" style="width:auto" ${u.is_active ? 'checked' : ''}> 已開通</label><label><input type="checkbox" id="e_post" style="width:auto" ${u.can_post ? 'checked' : ''}> 可發布公告（上限 3 則）</label>
     ${isSuper() ? `<label>角色</label><select id="e_role"><option value="user">一般使用者</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>管理員</option><option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>最高管理員</option></select>` : ''}
     <button class="p" onclick="saveUser('${id}')">儲存</button></div>`;
   $('#edit').scrollIntoView();
 }
 async function saveUser(id) {
-  const p = { is_active: $('#e_act').checked };
+  const p = { is_active: $('#e_act').checked, can_post: $('#e_post').checked };
   document.querySelectorAll('#edit input[data-f]').forEach(i => p[i.dataset.f] = i.value);
   if ($('#e_role')) p.role = $('#e_role').value;
   let { error } = await sb.rpc('admin_update_user', { uid: id, p });
@@ -282,9 +298,9 @@ async function saveUser(id) {
   error ? fail(error) : (alert('已儲存'), admin());
 }
 async function saveSettings() {
-  const { error } = await sb.from('site_settings').update({ site_name: $('#s_name').value, announce_min_stage: Number($('#s_min').value) }).eq('id', 1);
+  const { error } = await sb.from('site_settings').update({ site_name: $('#s_name').value }).eq('id', 1);
   if (error) return fail(error);
-  settings.site_name = $('#s_name').value; settings.announce_min_stage = Number($('#s_min').value);
+  settings.site_name = $('#s_name').value;
   $('#siteName').textContent = settings.site_name; alert('已儲存');
 }
 init();
