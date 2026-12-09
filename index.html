@@ -141,12 +141,58 @@ async function admin() {
       <div><label>使用者編號</label><input id="n_code"></div><div><label>暱稱</label><input id="n_nick"></div>
       <div><label>起始階段</label><input id="n_stage" type="number" value="1"></div>
       ${isSuper() ? '<div><label>角色</label><select id="n_role"><option value="user">一般使用者</option><option value="admin">管理員</option></select></div>' : ''}
-    </div><button class="p" onclick="createUser()">建立</button></div>`;
+    </div><button class="p" onclick="createUser()">建立</button></div>
+    <div class="card"><h2>批量匯入</h2>
+      <p class="mut">CSV 第一列是欄位名稱。<br>建立帳號：email, password, user_code, nickname, stage, exp, info1, info2, info3<br>更新資料：user_code（或 email）加上要改的欄位；空白儲存格代表不更動。</p>
+      <select id="b_mode"><option value="create">批量建立新帳號</option><option value="update">批量更新既有使用者資料</option></select>
+      <label>選擇 CSV 檔（請存成 UTF-8 編碼），或直接貼在下方</label>
+      <input type="file" id="b_file" accept=".csv,text/csv" onchange="this.files[0].text().then(t=>$('#b_text').value=t)">
+      <textarea id="b_text" rows="6"></textarea>
+      <button class="p" onclick="bulk()">開始匯入</button><pre id="b_log" class="mut" style="white-space:pre-wrap"></pre></div>`;
   if (isSuper()) h += `<div class="card"><h2>網站設定</h2>
     <label>網站名稱</label><input id="s_name" value="${esc(settings.site_name)}">
     <label>可編輯公告的最低階段</label><input id="s_min" type="number" value="${settings.announce_min_stage}">
     <button class="p" onclick="saveSettings()">儲存設定</button></div>`;
   $('#app').innerHTML = h + '<div id="edit"></div>';
+}
+function parseCSV(t) {
+  const rows = []; let r = [], c = '', q = false; t = t.replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) { const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { r.push(c); c = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && t[i + 1] === '\n') i++; r.push(c); rows.push(r); r = []; c = ''; }
+    else c += ch; }
+  if (c || r.length) { r.push(c); rows.push(r); }
+  return rows.filter(x => x.some(v => v.trim()));
+}
+async function bulk() {
+  const rows = parseCSV($('#b_text').value);
+  if (rows.length < 2) return fail('沒有資料（第一列需為欄位名稱）');
+  const head = rows[0].map(h => h.trim()), mode = $('#b_mode').value, log = $('#b_log');
+  const { data: users } = await sb.from('profiles').select('id,user_code,email');
+  log.textContent = '處理中…\n'; let ok = 0, bad = 0;
+  for (const [i, r] of rows.slice(1).entries()) {
+    const o = {}; head.forEach((h, j) => o[h] = (r[j] ?? '').trim());
+    let err = null;
+    try {
+      if (mode === 'create') {
+        const { data, error } = await sb.functions.invoke('smart-processor', { body: o });
+        err = error || data?.error;
+      } else {
+        const u = users.find(x => (o.user_code && x.user_code === o.user_code) || (o.email && x.email === o.email));
+        if (!u) err = '找不到此使用者';
+        else {
+          const p = {};
+          ['nickname', 'stage', 'exp', 'info1', 'info2', 'info3'].forEach(k => { if (o[k]) p[k] = o[k]; });
+          ({ error: err } = await sb.rpc('admin_update_user', { uid: u.id, p }));
+        }
+      }
+    } catch (e) { err = e; }
+    err ? bad++ : ok++;
+    log.textContent += `第 ${i + 2} 列 ${o.email || o.user_code || ''}：${err ? '失敗，' + (err.message || err) : '成功'}\n`;
+  }
+  log.textContent += `\n完成：成功 ${ok} 筆，失敗 ${bad} 筆`;
 }
 async function createUser() {
   const { data, error } = await sb.functions.invoke('smart-processor', { body: {
