@@ -531,7 +531,9 @@ function lxOut(d) {
 let bTab = 'all';
 async function home() {
   if (!me) { $('#app').innerHTML = '<div class="card"><h2>歡迎</h2><p>請先<a href="#login">登入</a>以查看網站內容。</p></div>'; return; }
-  const { data: bs } = await sb.from('boards').select('*').order('id');
+  const { data: bs, error } = await sb.from('boards').select('*').order('id');
+  if (error) { $('#app').innerHTML = '<div class="card"><h2>讀取看板失敗</h2><p>' + esc(error.message) + '</p></div>'; return; }
+  if (!bs.length) { $('#app').innerHTML = '<div class="card"><h2>沒有讀到任何看板</h2><p class="mut">資料庫有看板資料時，通常是讀取權限規則（RLS policy）沒有建立或 is_member() 判斷為否。</p></div>'; return; }
   $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${(bs || []).map(b => `<a href="#b/${b.id}" style="padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}</a>`).join('')}</div></div>`;
 }
 async function board(id, tab) {
