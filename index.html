@@ -31,6 +31,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-s
 <body>
 <header><b id="siteName"></b><nav id="nav"></nav></header>
 <main id="app"></main>
+<footer class="mut" style="text-align:center;padding:20px"><a href="#privacy">隱私權聲明</a></footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -64,8 +65,13 @@ async function init() {
 function route() {
   const page = location.hash.slice(1) || 'home';
   $('#nav').innerHTML = me
-    ? `<a href="#home">首頁</a><a href="#me">我的資料</a>${isAdmin() ? '<a href="#admin">後台</a>' : ''}<button onclick="logout()">登出</button>`
+    ? `<a href="#home">首頁</a><a href="#me">我的資料</a><a href="#game">遊戲</a><a href="#msg">訊息<span id="badge"></span></a>${isAdmin() ? '<a href="#admin">後台</a>' : ''}<button onclick="logout()">登出</button>`
     : '<a href="#login">登入</a>';
+  if (page !== 'game') G = null;
+  if (me) badge();
+  if (page === 'privacy') return privacy();
+  if (me && page === 'game') return game();
+  if (me && page === 'msg') return msgPage();
   if (page === 'admin' && isAdmin()) return admin();
   if (page === 'me' && me) return profile();
   if (page === 'login' || (!me && page !== 'home')) return login();
@@ -268,6 +274,129 @@ async function bulkPerm() {
   const { error } = await sb.from('user_permissions').upsert(rows);
   error ? fail(error) : alert(`完成：已更新 ${us.length} 位使用者`);
 }
+let G = null;
+const K = { l: 0, r: 0, j: 0 };
+const keyMap = { ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r', ArrowUp: 'j', w: 'j', W: 'j', ' ': 'j' };
+function setKey(e, v) { const k = keyMap[e.key]; if (!k || !G) return; K[k] = v; e.preventDefault(); }
+addEventListener('keydown', e => setKey(e, 1));
+addEventListener('keyup', e => setKey(e, 0));
+
+function game() {
+  $('#app').innerHTML = `<div class="card"><h2>闖關遊戲</h2>
+    <p class="mut">← → 或 A D 移動，↑ W 或空白鍵跳躍。踩扁紅色敵人、避開坑洞，抵達右端旗幟即過關。每通過 1 關，經驗值 +1（由伺服器驗證）。</p>
+    <button class="p" id="gbtn" style="margin:0" onclick="gameStart()">開始遊戲</button> <span id="ginfo" class="mut"></span>
+    <canvas id="cv" width="800" height="450" style="display:none;width:100%;margin-top:12px;border:1px solid var(--line);border-radius:8px;touch-action:none"></canvas>
+    <div id="tc" style="display:none;justify-content:space-between;margin-top:10px"><div><button class="s" data-k="l">◀</button> <button class="s" data-k="r">▶</button></div><button class="s" data-k="j">跳</button></div></div>`;
+  document.querySelectorAll('#tc button').forEach(b => {
+    const k = b.dataset.k; b.style.cssText = 'font-size:22px;padding:14px 24px;touch-action:none';
+    b.onpointerdown = e => { K[k] = 1; e.preventDefault(); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => K[k] = 0;
+  });
+}
+function genLevel(L) {
+  let s = L * 7919 + 13; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const W = 2400 + 300 * L, pl = [], en = []; let x = 0;
+  while (x < W) {
+    const len = 320 + Math.floor(r() * 260);
+    pl.push({ x, y: 380, w: len, h: 70 });
+    if (x > 400 && r() < Math.min(0.9, 0.3 + L * 0.08)) en.push({ x: x + len / 2, y: 350, w: 28, h: 30, d: 1, a: x + 20, b: x + len - 48, dead: 0 });
+    if (r() < 0.5) pl.push({ x: x + 60 + r() * 100, y: 290, w: 110, h: 14 });
+    x += len + 50 + Math.floor(r() * (10 + Math.min(L, 10) * 5));
+  }
+  pl.push({ x: W - 300, y: 380, w: 700, h: 70 });
+  return { W, pl, en };
+}
+async function gameStart() {
+  $('#gbtn').disabled = true;
+  const { data, error } = await sb.rpc('game_start');
+  if (error) { $('#gbtn').disabled = false; return fail(error); }
+  G = { run: true, id: data.run_id, level: data.level, lv: genLevel(data.level), p: { x: 40, y: 300, w: 24, h: 36, vx: 0, vy: 0, onG: false }, acc: 0, last: performance.now() };
+  $('#cv').style.display = 'block'; $('#gbtn').style.display = 'none';
+  $('#ginfo').textContent = `第 ${data.level} 關`;
+  if ('ontouchstart' in window) $('#tc').style.display = 'flex';
+  requestAnimationFrame(loop);
+}
+function loop(t) {
+  if (!G || !G.run || !$('#cv')) return;
+  G.acc += Math.min(100, t - G.last); G.last = t;
+  while (G.acc >= 16.67 && G.run) { step(); G.acc -= 16.67; }
+  draw(); if (G.run) requestAnimationFrame(loop);
+}
+function die() { Object.assign(G.p, { x: 40, y: 300, vx: 0, vy: 0 }); G.lv.en.forEach(e => e.dead = 0); }
+function step() {
+  const p = G.p, lv = G.lv;
+  p.vx = (K.r - K.l) * 4;
+  if (K.j && p.onG) { p.vy = -12; p.onG = false; }
+  p.vy += 0.6; p.x = Math.max(0, p.x + p.vx);
+  const prevB = p.y + p.h; p.y += p.vy; p.onG = false;
+  for (const q of lv.pl) if (p.vy >= 0 && p.x + p.w > q.x && p.x < q.x + q.w && prevB <= q.y + 1 && p.y + p.h >= q.y) { p.y = q.y - p.h; p.vy = 0; p.onG = true; }
+  for (const e of lv.en) {
+    if (e.dead) continue;
+    e.x += e.d * 1.2; if (e.x < e.a || e.x > e.b) e.d *= -1;
+    if (p.x + p.w > e.x && p.x < e.x + e.w && p.y + p.h > e.y && p.y < e.y + e.h) {
+      if (p.vy > 0 && prevB <= e.y + 8) { e.dead = 1; p.vy = -8; } else return die();
+    }
+  }
+  if (p.y > 520) return die();
+  if (p.x > lv.W - 60) { G.run = false; finishLevel(); }
+}
+async function finishLevel() {
+  const { data, error } = await sb.rpc('game_finish', { rid: G.id });
+  const info = $('#ginfo'), btn = $('#gbtn'); if (!info) return;
+  if (error) { info.textContent = '⚠ ' + error.message; btn.textContent = '再玩一次'; }
+  else { me.exp = data; info.textContent = `🎉 通過第 ${G.level} 關！經驗值 +1（目前 ${data}）`; btn.textContent = '下一關'; }
+  btn.style.display = ''; btn.disabled = false;
+}
+function draw() {
+  const c = $('#cv').getContext('2d'), p = G.p, lv = G.lv, cx = Math.max(0, Math.min(lv.W + 200 - 800, p.x - 300));
+  c.fillStyle = '#9ad7ff'; c.fillRect(0, 0, 800, 450);
+  c.save(); c.translate(-cx, 0);
+  c.fillStyle = '#6b8e4e'; lv.pl.forEach(q => c.fillRect(q.x, q.y, q.w, q.h));
+  c.fillStyle = '#d04a4a'; lv.en.forEach(e => { if (!e.dead) c.fillRect(e.x, e.y, e.w, e.h); });
+  c.fillStyle = '#fff'; c.fillRect(lv.W - 20, 280, 6, 100); c.fillStyle = '#f5c542'; c.fillRect(lv.W - 14, 280, 34, 22);
+  c.fillStyle = '#3d6fb4'; c.fillRect(p.x, p.y + 14, p.w, p.h - 14);
+  c.fillStyle = '#ffe3d6'; c.beginPath(); c.arc(p.x + p.w / 2, p.y + 8, 9, 0, 7); c.fill();
+  c.fillStyle = '#c0392b'; c.fillRect(p.x - 2, p.y - 2, 6, 6); c.fillRect(p.x + p.w - 4, p.y - 2, 6, 6);
+  c.restore();
+}
+
+async function badge() {
+  const { count } = await sb.from('messages').select('id', { count: 'exact', head: true }).eq('recipient_id', me.id).is('read_at', null);
+  const b = $('#badge'); if (b) b.textContent = count ? ` (${count})` : '';
+}
+async function msgPage() {
+  const { data } = await sb.from('messages').select('*').order('created_at', { ascending: false }).limit(100);
+  const rx = (data || []).filter(m => m.recipient_id === me.id), tx = (data || []).filter(m => m.sender_id === me.id);
+  $('#app').innerHTML = `<div class="card"><h2>寫訊息</h2><label>收件人的使用者編號</label><input id="m_to">
+    <label>內容（最多 1000 字）</label><textarea id="m_body" rows="4" maxlength="1000"></textarea>
+    <button class="p" onclick="sendMsg()">傳送</button>
+    <p class="mut">私訊只有你和收件人看得到，對方不在線也會收到，登入後在這裡查看。詳見<a href="#privacy">隱私權聲明</a>。</p></div>
+    <div class="card"><h2>收件匣</h2><div id="m_rx"></div></div><div class="card"><h2>寄件備份</h2><div id="m_tx"></div></div>`;
+  const fill = (id, arr, rcv) => {
+    const box = $(id); if (!arr.length) { box.innerHTML = '<span class="mut">沒有訊息</span>'; return; }
+    arr.forEach(m => {
+      const d = document.createElement('div'); d.style.cssText = 'border-bottom:1px solid var(--line);padding:8px 0';
+      d.innerHTML = '<div class="mut"></div><div class="ann"></div>';
+      d.children[0].textContent = (rcv ? `來自 ${m.sender_name}（${m.sender_code}）` : `寄給 ${m.recipient_code}`) + '・' + new Date(m.created_at).toLocaleString() + (rcv && !m.read_at ? '・🔵新' : '');
+      d.children[1].textContent = m.body; box.append(d);
+    });
+  };
+  fill('#m_rx', rx, true); fill('#m_tx', tx, false);
+  if (rx.some(m => !m.read_at)) { await sb.rpc('mark_read'); badge(); }
+}
+async function sendMsg() {
+  const { data, error } = await sb.rpc('send_message', { to_code: $('#m_to').value, txt: $('#m_body').value });
+  error ? fail(error) : (alert('已傳送給 ' + data), msgPage());
+}
+function privacy() {
+  $('#app').innerHTML = `<div class="card"><h2>隱私權聲明</h2>
+    <p><b>蒐集的資料：</b>Email、使用者編號、暱稱、階段、經驗值、個人資訊、遊戲進度，以及你寄出與收到的私訊。</p>
+    <p><b>私人訊息：</b>僅寄件人與收件人能在本站閱讀。包含最高管理員在內，任何網站管理員都無法透過本站介面或後台查看私訊內容。</p>
+    <p><b>技術上的限制：</b>私訊以一般文字（未端對端加密）儲存在資料庫服務 Supabase。資料庫的實際維運者在技術上具有存取資料庫的能力；本站不會主動查看私訊，僅在法律要求時才可能配合提供。</p>
+    <p><b>保存與刪除：</b>私訊隨帳號刪除一併刪除。如需刪除資料請聯絡網站管理員。</p>
+    <p><b>遊戲資料：</b>經驗值由伺服器驗證，時間異常的通關紀錄不會計入。</p></div>`;
+}
+
 async function createUser() {
   const { data, error } = await sb.functions.invoke('smart-processor', { body: {
     email: $('#n_em').value.trim(), password: $('#n_pw').value, user_code: $('#n_code').value.trim(),
