@@ -91,6 +91,7 @@ async function doLogin() {
 
 let posts = [];
 async function home() {
+  if (!me) { $('#app').innerHTML = '<div class="card"><h2>歡迎</h2><p>請先<a href="#login">登入</a>以查看網站內容。</p></div>'; return; }
   const { data } = await sb.from('posts').select('*').order('created_at', { ascending: false });
   posts = data || [];
   const canNew = me && (isAdmin() || me.can_post);
