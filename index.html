@@ -121,7 +121,23 @@ async function profile() {
     if ((lv[k] || 'none') === 'none') continue;
     h += `<label>${name}</label><input data-f="${k}" value="${esc(p[k])}" ${lv[k] === 'write' ? '' : 'disabled'}>`;
   }
-  $('#app').innerHTML = h + `<button class="p" onclick="saveMe()">儲存修改</button></div>`;
+  $('#app').innerHTML = h + `<button class="p" onclick="saveMe()">儲存修改</button></div>
+    <div class="card"><h2>修改密碼</h2>
+    <label>目前密碼</label><input id="pw_old" type="password" autocomplete="current-password">
+    <label>新密碼（至少 8 碼）</label><input id="pw_new" type="password" autocomplete="new-password">
+    <label>再輸入一次新密碼</label><input id="pw_new2" type="password" autocomplete="new-password">
+    <button class="p" onclick="changePw()">更新密碼</button></div>`;
+}
+async function changePw() {
+  const o = $('#pw_old').value, n = $('#pw_new').value;
+  if (n.length < 8) return fail('新密碼至少 8 碼');
+  if (n !== $('#pw_new2').value) return fail('兩次輸入的新密碼不一致');
+  const { error: e1 } = await sb.auth.signInWithPassword({ email: me.email, password: o });
+  if (e1) return fail('目前密碼不正確');
+  const { error } = await sb.auth.updateUser({ password: n });
+  if (error) return fail(error.message);
+  alert('密碼已更新');
+  profile();
 }
 async function saveMe() {
   const body = {};
