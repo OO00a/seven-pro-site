@@ -177,6 +177,7 @@ async function saveMe() {
 
 async function admin() {
   const { data: users } = await sb.from('profiles').select('*').order('user_code');
+  const { data: bds } = await sb.from('boards').select('*').order('id');
   let h = `<div class="card"><h2>使用者</h2><div style="overflow-x:auto"><table><tr><th>編號</th><th>暱稱</th><th>Email</th><th>階段</th><th>狀態</th><th></th></tr>` +
     users.map(u => `<tr><td>${esc(u.user_code)}</td><td>${esc(u.nickname)}</td><td>${esc(u.email)}</td><td>${u.stage}</td>
       <td>${u.is_active ? '已開通' : '停用'}${u.role !== 'user' ? '・管理員' : ''}</td>
@@ -201,7 +202,14 @@ async function admin() {
       <textarea id="pm_codes" rows="3" style="display:none;margin-top:10px" placeholder="U0002, U0003（用逗號或換行分隔）"></textarea>
       <p class="mut">選擇要設定的權限，選「不更動」的欄位維持原樣：</p>
       <div class="row">${Object.entries(FIELDS).map(([k, n]) => `<div><label>${n}</label><select data-pm="${k}"><option value="">不更動</option>${Object.entries(LEVELS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>`).join('')}</div>
-      <button class="p" onclick="bulkPerm()">套用</button></div>`;
+      <button class="p" onclick="bulkPerm()">套用</button></div>
+    <div class="card"><h2>討論區發言人管理</h2>
+      <p class="mut">只有發言人（和管理員）能在該討論區發文，其他人只能回覆。</p>
+      <label>討論區</label><select id="sp_b"><option value="0">全部討論區</option>${(bds || []).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>
+      <label>動作</label><select id="sp_m"><option value="add">加入發言人</option><option value="remove">移除發言人</option><option value="replace">覆蓋為這份名單</option></select>
+      <label>使用者編號（逗號或換行分隔）</label><textarea id="sp_c" rows="3" placeholder="U0002, U0003"></textarea>
+      <button class="p" onclick="setSpeakers()">套用</button> <button class="s" onclick="showSpeakers()">查看目前發言人</button>
+      <pre id="sp_log" class="mut" style="white-space:pre-wrap"></pre></div>`;
   if (isSuper()) h += `<div class="card"><h2>網站設定</h2>
     <label>網站名稱</label><input id="s_name" value="${esc(settings.site_name)}">
     
@@ -543,10 +551,12 @@ async function board(id, tab) {
   let q = sb.from('threads').select('id,title,author_name,is_digest,created_at').eq('board_id', id).order('last_reply_at', { ascending: false }).limit(50);
   if (bTab === 'digest') q = q.eq('is_digest', true);
   const { data: ts } = await q;
+  let canPost = isAdmin();
+  if (!canPost) { const { data: sp } = await sb.from('board_speakers').select('board_id').eq('board_id', id).eq('user_id', me.id); canPost = !!(sp && sp.length); }
   $('#app').innerHTML = `<div class="card"><h2>${esc(b.name)}</h2>
     <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'all')">全部文章</button>
     <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'digest')">🏆 精華區</button>
-    <button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${id}'">發表文章</button>
+    ${canPost ? `<button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${id}'">發表文章</button>` : '<span class="mut" style="margin-left:12px">僅發言人可發文，其他人可回覆</span>'}
     <a href="#home" style="margin-left:12px">← 全部討論區</a></div>
     <div class="card">${(ts || []).map(t => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="#t/${t.id}">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</a><div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}</div></div>`).join('') || '<span class="mut">還沒有文章</span>'}</div>`;
 }
@@ -573,6 +583,10 @@ async function thread(id) {
 }
 async function editor(bid, tid) {
   let t = null;
+  if (!tid && !isAdmin()) {
+    const { data: sp } = await sb.from('board_speakers').select('board_id').eq('board_id', bid).eq('user_id', me.id);
+    if (!sp || !sp.length) { $('#app').innerHTML = `<div class="card">這個討論區只有發言人可以發文。<a href="#b/${bid}">返回</a></div>`; return; }
+  }
   if (tid) { ({ data: t } = await sb.from('threads').select('*').eq('id', tid).single()); if (!t || t.author_id !== me.id) return home(); }
   $('#app').innerHTML = `<div class="card"><h2>${t ? '編輯文章' : '發表文章'}</h2><label>標題（最多 100 字，純文字）</label><input id="f_t" maxlength="100">
     <label>內容（純文字；公式用 $行內$ 或 $$區塊$$）</label><textarea id="f_b" rows="10"></textarea>${lxBox('f_b')}
@@ -614,6 +628,22 @@ async function delReply(rid, tid) {
   const { error } = await sb.rpc('delete_reply', { rid }); error ? fail(error) : thread(tid);
 }
 
+async function setSpeakers() {
+  const b = +$('#sp_b').value, m = $('#sp_m').value, codes = $('#sp_c').value.split(/[\s,，、]+/).filter(Boolean);
+  if (!codes.length && m !== 'replace') return fail('請輸入使用者編號');
+  if (!codes.length && !confirm('名單是空的，這會清除所選討論區的所有發言人，確定嗎？')) return;
+  if (m === 'replace' && codes.length && !confirm('將以這份名單覆蓋所選討論區的發言人，確定嗎？')) return;
+  const { data, error } = await sb.rpc('admin_set_speakers', { bid: b, codes, p_mode: m });
+  if (error) return fail(error);
+  $('#sp_log').textContent = `完成：處理 ${data.ok} 位使用者` + (data.missing.length ? `；找不到：${data.missing.join('、')}` : '');
+}
+async function showSpeakers() {
+  const b = +$('#sp_b').value;
+  let q = sb.from('board_speakers').select('board_id,user_id'); if (b) q = q.eq('board_id', b);
+  const [{ data: sp }, { data: us }, { data: bs }] = await Promise.all([q, sb.from('profiles').select('id,user_code,nickname'), sb.from('boards').select('id,name').order('id')]);
+  const u = Object.fromEntries((us || []).map(x => [x.id, x.user_code + (x.nickname ? '（' + x.nickname + '）' : '')]));
+  $('#sp_log').textContent = (bs || []).filter(x => !b || x.id === b).map(x => x.name + '：' + ((sp || []).filter(s => s.board_id === x.id).map(s => u[s.user_id]).join('、') || '（無）')).join('\n');
+}
 async function createUser() {
   const { data, error } = await sb.functions.invoke('smart-processor', { body: {
     email: $('#n_em').value.trim(), password: $('#n_pw').value, user_code: $('#n_code').value.trim(),
