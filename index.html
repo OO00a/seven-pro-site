@@ -13,6 +13,9 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;fl
 header b{font-size:1.2rem}
 nav a,nav button{margin-left:14px;color:var(--acc);background:none;border:0;font:inherit;cursor:pointer;text-decoration:none}
 main{max-width:760px;margin:24px auto;padding:0 16px}
+details.card>summary{cursor:pointer;font-weight:600}
+details.card>summary h2{display:inline;margin:0}
+details.card[open]>summary{margin-bottom:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:18px}
 h2{margin:0 0 12px;font-size:1.1rem}
 label{display:block;margin:10px 0 2px;color:var(--mut);font-size:.9rem}
@@ -29,6 +32,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-s
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
 <body>
 <header><b id="siteName"></b><nav id="nav"></nav></header>
@@ -156,6 +160,7 @@ async function profile() {
     <label>新密碼（至少 9 碼，含英文字母與數字）</label><input id="pw_new" type="password" autocomplete="new-password">
     <label>再輸入一次新密碼</label><input id="pw_new2" type="password" autocomplete="new-password">
     <button class="p" onclick="changePw()">更新密碼</button></div>`;
+  collapsify('#app > .card:nth-child(2)');
 }
 const pwOk = p => p.length >= 9 && /[A-Za-z]/.test(p) && /\d/.test(p);
 const PW_MSG = '密碼至少 9 碼，且需同時包含英文字母與數字';
@@ -179,7 +184,6 @@ async function saveMe() {
 
 async function admin() {
   const { data: users } = await sb.from('profiles').select('*').order('user_code');
-  const { data: bds } = await sb.from('boards').select('*').order('id');
   let h = `<div class="card"><h2>使用者</h2><div style="overflow-x:auto"><table><tr><th>編號</th><th>暱稱</th><th>Email</th><th>階段</th><th>狀態</th><th></th></tr>` +
     users.map(u => `<tr><td>${esc(u.user_code)}</td><td>${esc(u.nickname)}</td><td>${esc(u.email)}</td><td>${u.stage}</td>
       <td>${u.is_active ? '已開通' : '停用'}${u.role !== 'user' ? '・管理員' : ''}</td>
@@ -194,7 +198,7 @@ async function admin() {
       <p class="mut">CSV 第一列是欄位名稱。<br>建立帳號：email, password, user_code, nickname, stage, exp, info1, info2, info3<br>更新資料：user_code（或 email）加上要改的欄位；空白儲存格代表不更動。</p>
       <select id="b_mode"><option value="create">批量建立新帳號</option><option value="update">批量更新既有使用者資料</option></select>
       <label>選擇 CSV 檔（請存成 UTF-8 編碼），或直接貼在下方</label>
-      <input type="file" id="b_file" accept=".csv,text/csv" onchange="readCsv(this.files[0])">
+      <input type="file" id="b_file" accept=".csv,text/csv,.xlsx,.xls" onchange="readCsv(this.files[0])">
       <textarea id="b_text" rows="6"></textarea>
       <button class="p" onclick="bulk()">開始匯入</button><pre id="b_log" class="mut" style="white-space:pre-wrap"></pre></div>
     <div class="card"><h2>批量調整欄位權限</h2>
@@ -205,18 +209,20 @@ async function admin() {
       <p class="mut">選擇要設定的權限，選「不更動」的欄位維持原樣：</p>
       <div class="row">${Object.entries(FIELDS).map(([k, n]) => `<div><label>${n}</label><select data-pm="${k}"><option value="">不更動</option>${Object.entries(LEVELS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>`).join('')}</div>
       <button class="p" onclick="bulkPerm()">套用</button></div>
-    <div class="card"><h2>討論區發言人管理</h2>
-      <p class="mut">只有發言人（和管理員）能在該討論區發文，其他人只能回覆。</p>
-      <label>討論區</label><select id="sp_b"><option value="0">全部討論區</option>${(bds || []).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>
-      <label>動作</label><select id="sp_m"><option value="add">加入發言人</option><option value="remove">移除發言人</option><option value="replace">覆蓋為這份名單</option></select>
-      <label>使用者編號（逗號或換行分隔）</label><textarea id="sp_c" rows="3" placeholder="U0002, U0003"></textarea>
-      <button class="p" onclick="setSpeakers()">套用</button> <button class="s" onclick="showSpeakers()">查看目前發言人</button>
-      <pre id="sp_log" class="mut" style="white-space:pre-wrap"></pre></div>
+    <div class="card"><h2>討論區權限（瀏覽／回覆／發言人）</h2>
+      <p class="mut">以 CSV 管理。欄位：board（討論區名稱）、user_code、view（可瀏覽）、reply（可回覆）、post（可發文，即發言人）；值填 1 或 0，留空代表不更動。沒有列出的人使用預設：可瀏覽、可回覆、不可發文。不能瀏覽的人也不能回覆；管理員不受限制。nickname 欄只供閱讀，匯入時忽略。</p>
+      <label>匯出目前設定（可直接修改後再匯入）</label>
+      <select id="ac_all"><option value="0">只列出有特別設定的人</option><option value="1">列出每位一般使用者在每個討論區的狀態</option></select>
+      <button class="p" onclick="exportAccess()">匯出權限 CSV</button>
+      <label>匯入設定（CSV，或含「討論區權限」工作表的 Excel）</label>
+      <input type="file" id="ac_file" accept=".csv,text/csv,.xlsx,.xls" onchange="readCsv(this.files[0], '#ac_text', '討論區權限')">
+      <textarea id="ac_text" rows="4" style="margin-top:8px"></textarea>
+      <label>匯入方式</label><select id="ac_mode"><option value="update">更新：只處理檔案中出現的列</option><option value="replace">覆蓋：檔案中出現的討論區，以檔案為準</option></select>
+      <button class="p" onclick="importAccess()">開始匯入</button>
+      <pre id="ac_log" class="mut" style="white-space:pre-wrap"></pre></div>
     <div class="card"><h2>資料匯出與備份</h2>
-      <p class="mut">使用者 CSV 的欄位與「批量匯入」相容（不含密碼；私訊不在任何網站匯出範圍內）。</p>
-      <label>匯出為 CSV（Excel 可直接開啟）</label>
-      <select id="ex_t"><option value="users">使用者資料（可重新匯入）</option><option value="threads">討論區文章</option><option value="replies">討論區回覆</option><option value="posts">公告</option></select>
-      <button class="p" onclick="exportCsv()">匯出 CSV</button>
+      <p class="mut">Excel 的「使用者」工作表欄位與「批量匯入」相容，可直接匯入（不含密碼；私訊不在任何網站匯出範圍內）。</p>
+      <label>匯出 Excel（.xlsx，每個項目一個工作表）</label><button class="p" style="margin-top:4px" onclick="exportXlsx()">匯出 Excel</button>
       ${isSuper() ? '<label>完整備份</label><button class="p" style="margin-top:4px" onclick="exportBackup()">下載完整備份（JSON，含全部資料表）</button>' : ''}
       <div id="ex_log" class="mut" style="margin-top:8px"></div></div>`;
   if (isSuper()) h += `<div class="card"><h2>網站設定</h2>
@@ -224,14 +230,18 @@ async function admin() {
     
     <button class="p" onclick="saveSettings()">儲存設定</button></div>`;
   $('#app').innerHTML = h + '<div id="edit"></div>';
+  collapsify('#app > .card');
 }
-async function readCsv(f) {
+async function readCsv(f, ta = '#b_text', sheet) {
   if (!f) return;
-  const buf = await f.arrayBuffer();
-  let t;
-  try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
-  catch { t = new TextDecoder('big5').decode(buf); }
-  $('#b_text').value = t;
+  const buf = await f.arrayBuffer(); let t;
+  if (/\.xlsx?$/i.test(f.name)) {
+    const wb = XLSX.read(buf, { type: 'array' });
+    t = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames.includes(sheet) ? sheet : wb.SheetNames[0]]);
+  } else {
+    try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { t = new TextDecoder('big5').decode(buf); }
+  }
+  $(ta).value = t;
 }
 function parseCSV(t) {
   const rows = []; let r = [], c = '', q = false; t = t.replace(/^\uFEFF/, '');
@@ -554,7 +564,8 @@ async function home() {
   const { data: bs, error } = await sb.from('boards').select('*').order('id');
   if (error) { $('#app').innerHTML = '<div class="card"><h2>讀取看板失敗</h2><p>' + esc(error.message) + '</p></div>'; return; }
   if (!bs.length) { $('#app').innerHTML = '<div class="card"><h2>沒有讀到任何看板</h2><p class="mut">資料庫有看板資料時，通常是讀取權限規則（RLS policy）沒有建立或 is_member() 判斷為否。</p></div>'; return; }
-  $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${(bs || []).map(b => `<a href="#b/${b.id}" style="color:var(--ink);font-size:24px;padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}</a>`).join('')}</div></div>`;
+  const hid = new Set(isAdmin() ? [] : ((await sb.from('board_access').select('board_id,can_view').eq('user_id', me.id)).data || []).filter(x => !x.can_view).map(x => x.board_id));
+  $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${bs.filter(b => !hid.has(b.id)).map(b => `<a href="#b/${b.id}" style="color:var(--ink);font-size:24px;padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}</a>`).join('')}</div></div>`;
 }
 async function board(id, tab) {
   if (tab) bTab = tab;
@@ -563,8 +574,10 @@ async function board(id, tab) {
   let q = sb.from('threads').select('id,title,author_name,is_digest,created_at').eq('board_id', id).order('last_reply_at', { ascending: false }).limit(50);
   if (bTab === 'digest') q = q.eq('is_digest', true);
   const { data: ts } = await q;
-  let canPost = isAdmin();
-  if (!canPost) { const { data: sp } = await sb.from('board_speakers').select('board_id').eq('board_id', id).eq('user_id', me.id); canPost = !!(sp && sp.length); }
+  let acc = null;
+  if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', id).eq('user_id', me.id); acc = (data || [])[0] || null; }
+  if (acc && !acc.can_view) { $('#app').innerHTML = `<div class="card"><h2>${esc(b.name)}</h2><p>你沒有瀏覽這個討論區的權限。</p><a href="#home">← 全部討論區</a></div>`; return; }
+  const canPost = isAdmin() || !!(acc && acc.can_post);
   $('#app').innerHTML = `<div class="card"><h2>${esc(b.name)}</h2>
     <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'all')">全部文章</button>
     <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'digest')">🏆 精華區</button>
@@ -577,13 +590,15 @@ async function thread(id) {
   if (!t) { $('#app').innerHTML = '<div class="card">找不到這篇文章</div>'; return; }
   const { data: rs } = await sb.from('replies').select('*').eq('thread_id', id).order('created_at').limit(300);
   const canD = isAdmin() || me.stage >= 10;
+  let canReply = true;
+  if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', t.board_id).eq('user_id', me.id); const a = (data || [])[0]; canReply = !a || (a.can_view && a.can_reply); }
   $('#app').innerHTML = `<div class="card"><a href="#b/${t.board_id}">← 返回看板</a><h2 style="margin-top:10px">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</h2>
     <div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}${t.is_digest ? '・' + esc(t.digest_by) + ' 收錄' : ''}${t.edited_at ? '・已編輯' : ''}</div>
     <div class="ann" id="tb" style="margin:12px 0"></div>
     ${canD ? `<button class="s" onclick="digest(${id},${!t.is_digest})">${t.is_digest ? '移出精華區' : '收錄進精華區'}</button>` : ''}
     ${t.author_id === me.id ? `<button class="s" style="margin-left:8px" onclick="editThread(${id})">編輯</button>` : ''}${isAdmin() || t.author_id === me.id ? `<button class="s" style="margin-left:8px" onclick="delThread(${id},${t.board_id})">刪除文章</button>` : ''}</div>
     <div id="rl"></div>
-    <div class="card"><h2>回覆</h2><textarea id="f_b" rows="4"></textarea>${lxBox('f_b')}<button class="p" onclick="reply(${id})">送出回覆</button></div>`;
+    ${canReply ? `<div class="card"><h2>回覆</h2><textarea id="f_b" rows="4"></textarea>${lxBox('f_b')}<button class="p" onclick="reply(${id})">送出回覆</button></div>` : '<div class="card mut">你在這個討論區沒有回覆的權限。</div>'}`;
   renderRich($('#tb'), t.body);
   (rs || []).forEach((r, i) => {
     const d = document.createElement('div'); d.className = 'card'; d.innerHTML = '<div class="mut"></div><div class="ann"></div>';
@@ -596,8 +611,8 @@ async function thread(id) {
 async function editor(bid, tid) {
   let t = null;
   if (!tid && !isAdmin()) {
-    const { data: sp } = await sb.from('board_speakers').select('board_id').eq('board_id', bid).eq('user_id', me.id);
-    if (!sp || !sp.length) { $('#app').innerHTML = `<div class="card">這個討論區只有發言人可以發文。<a href="#b/${bid}">返回</a></div>`; return; }
+    const { data: sp } = await sb.from('board_access').select('*').eq('board_id', bid).eq('user_id', me.id);
+    if (!sp || !sp.length || !sp[0].can_post || !sp[0].can_view) { $('#app').innerHTML = `<div class="card">這個討論區只有發言人可以發文。<a href="#b/${bid}">返回</a></div>`; return; }
   }
   if (tid) { ({ data: t } = await sb.from('threads').select('*').eq('id', tid).single()); if (!t || t.author_id !== me.id) return home(); }
   $('#app').innerHTML = `<div class="card"><h2>${t ? '編輯文章' : '發表文章'}</h2><label>標題（最多 100 字，純文字）</label><input id="f_t" maxlength="100">
@@ -640,22 +655,6 @@ async function delReply(rid, tid) {
   const { error } = await sb.rpc('delete_reply', { rid }); error ? fail(error) : thread(tid);
 }
 
-async function setSpeakers() {
-  const b = +$('#sp_b').value, m = $('#sp_m').value, codes = $('#sp_c').value.split(/[\s,，、]+/).filter(Boolean);
-  if (!codes.length && m !== 'replace') return fail('請輸入使用者編號');
-  if (!codes.length && !confirm('名單是空的，這會清除所選討論區的所有發言人，確定嗎？')) return;
-  if (m === 'replace' && codes.length && !confirm('將以這份名單覆蓋所選討論區的發言人，確定嗎？')) return;
-  const { data, error } = await sb.rpc('admin_set_speakers', { bid: b, codes, p_mode: m });
-  if (error) return fail(error);
-  $('#sp_log').textContent = `完成：處理 ${data.ok} 位使用者` + (data.missing.length ? `；找不到：${data.missing.join('、')}` : '');
-}
-async function showSpeakers() {
-  const b = +$('#sp_b').value;
-  let q = sb.from('board_speakers').select('board_id,user_id'); if (b) q = q.eq('board_id', b);
-  const [{ data: sp }, { data: us }, { data: bs }] = await Promise.all([q, sb.from('profiles').select('id,user_code,nickname'), sb.from('boards').select('id,name').order('id')]);
-  const u = Object.fromEntries((us || []).map(x => [x.id, x.user_code + (x.nickname ? '（' + x.nickname + '）' : '')]));
-  $('#sp_log').textContent = (bs || []).filter(x => !b || x.id === b).map(x => x.name + '：' + ((sp || []).filter(s => s.board_id === x.id).map(s => u[s.user_id]).join('、') || '（無）')).join('\n');
-}
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
 const csvCell = v => {
   let t = v == null ? '' : String(v);
@@ -675,19 +674,10 @@ async function fetchAll(t, order) {
   }
   return out;
 }
-async function exportCsv() {
-  const k = $('#ex_t').value, log = $('#ex_log'); log.textContent = '匯出中…';
-  try {
-    const map = { users: ['profiles', 'user_code', ['email', 'user_code', 'nickname', 'stage', 'exp', 'info1', 'info2', 'info3']], threads: ['threads', 'id'], replies: ['replies', 'id'], posts: ['posts', 'id'] };
-    const [t, ord, cols] = map[k], rows = await fetchAll(t, ord), c = cols || Object.keys(rows[0] || {});
-    dl(`${k}-${stamp()}.csv`, '\uFEFF' + [c.join(','), ...rows.map(r => c.map(x => csvCell(r[x])).join(','))].join('\r\n'), 'text/csv;charset=utf-8');
-    log.textContent = `已匯出 ${rows.length} 筆`;
-  } catch (e) { log.textContent = '匯出失敗：' + (e.message || e); }
-}
 async function exportBackup() {
   const log = $('#ex_log'); log.textContent = '備份中，請稍候…';
   try {
-    const ord = { profiles: 'user_code', user_permissions: 'user_id,field', board_speakers: 'board_id,user_id', boards: 'id', posts: 'id', threads: 'id', replies: 'id', site_settings: 'id' };
+    const ord = { profiles: 'user_code', user_permissions: 'user_id,field', board_access: 'board_id,user_id', boards: 'id', posts: 'id', threads: 'id', replies: 'id', site_settings: 'id' };
     const tables = {}; for (const t in ord) tables[t] = await fetchAll(t, ord[t]);
     dl(`backup-${stamp()}.json`, JSON.stringify({ app: 'member-site', version: 1, exported_at: new Date().toISOString(), tables }, null, 1), 'application/json');
     log.textContent = '已下載：' + Object.entries(tables).map(([k, v]) => `${k} ${v.length} 筆`).join('、');
@@ -704,6 +694,65 @@ async function exportMyMsgs() {
     }).join('\r\n' + '-'.repeat(30) + '\r\n\r\n');
     dl(`my-messages-${stamp()}.txt`, '\uFEFF' + head + body, 'text/plain;charset=utf-8');
   } catch (e) { fail(e); }
+}
+function collapsify(sel) {
+  document.querySelectorAll(sel).forEach(card => {
+    const h = card.querySelector('h2'); if (!h) return;
+    const d = document.createElement('details'), sm = document.createElement('summary');
+    sm.append(h); d.append(sm); while (card.firstChild) d.append(card.firstChild); card.append(d);
+  });
+}
+const ACOLS = ['board', 'user_code', 'nickname', 'view', 'reply', 'post'];
+function accessRows(bs, us, ac, all) {
+  const nick = Object.fromEntries(us.map(u => [u.id, u])), bn = Object.fromEntries(bs.map(b => [b.id, b.name])), n = v => v ? 1 : 0;
+  const key = (b, u) => b + '|' + u, have = Object.fromEntries(ac.map(a => [key(a.board_id, a.user_id), a]));
+  if (!all) return ac.filter(a => nick[a.user_id]).map(a => ({ board: bn[a.board_id], user_code: nick[a.user_id].user_code, nickname: nick[a.user_id].nickname, view: n(a.can_view), reply: n(a.can_reply), post: n(a.can_post) }));
+  const out = [];
+  for (const b of bs) for (const u of us) { if (u.role !== 'user') continue; const a = have[key(b.id, u.id)]; out.push({ board: b.name, user_code: u.user_code, nickname: u.nickname, view: a ? n(a.can_view) : 1, reply: a ? n(a.can_reply) : 1, post: a ? n(a.can_post) : 0 }); }
+  return out;
+}
+async function loadAccess() {
+  const [bs, us, ac] = await Promise.all([fetchAll('boards', 'id'), fetchAll('profiles', 'user_code'), fetchAll('board_access', 'board_id,user_id')]);
+  return accessRows(bs, us, ac, $('#ac_all').value === '1');
+}
+async function exportAccess() {
+  try {
+    const rows = await loadAccess();
+    dl(`board-access-${stamp()}.csv`, '\uFEFF' + [ACOLS.join(','), ...rows.map(r => ACOLS.map(c => csvCell(r[c])).join(','))].join('\r\n'), 'text/csv;charset=utf-8');
+    $('#ac_log').textContent = `已匯出 ${rows.length} 列`;
+  } catch (e) { fail(e); }
+}
+async function importAccess() {
+  const rows = parseCSV($('#ac_text').value);
+  if (rows.length < 2) return fail('沒有資料（第一列需為欄位名稱）');
+  const head = rows[0].map(h => h.trim().toLowerCase()), col = c => head.indexOf(c);
+  if (col('board') < 0 || col('user_code') < 0) return fail('找不到 board 或 user_code 欄位');
+  const yes = ['1', 'y', 'yes', 'true', '是', '可'], no = ['0', 'n', 'no', 'false', '否', '不可'];
+  const bv = v => { v = (v ?? '').trim().toLowerCase(); return yes.includes(v) ? true : no.includes(v) ? false : null; };
+  const tx = v => (v ?? '').trim().replace(/^'(?=[=+\-@])/, '');
+  const data = rows.slice(1).map(r => ({ board: tx(r[col('board')]), user_code: tx(r[col('user_code')]), view: bv(r[col('view')]), reply: bv(r[col('reply')]), post: bv(r[col('post')]) }));
+  const rep = $('#ac_mode').value === 'replace';
+  if (rep && !confirm('覆蓋模式：檔案中出現的每個討論區，其權限設定都會以這份檔案為準（沒出現在檔案裡的人會回復預設）。確定嗎？')) return;
+  const { data: res, error } = await sb.rpc('admin_set_access', { p_rows: data, p_replace: rep });
+  if (error) return fail(error);
+  $('#ac_log').textContent = `完成：處理 ${res.ok} 列` + (res.errors.length ? '\n' + res.errors.join('\n') : '');
+}
+async function exportXlsx() {
+  const log = $('#ex_log'); log.textContent = '匯出中…';
+  try {
+    const [bs, us, th, rp, po] = await Promise.all([fetchAll('boards', 'id'), fetchAll('profiles', 'user_code'), fetchAll('threads', 'id'), fetchAll('replies', 'id'), fetchAll('posts', 'id')]);
+    const bn = Object.fromEntries(bs.map(b => [b.id, b.name])), acc = await loadAccess();
+    const defs = {
+      '使用者': [['email', 'user_code', 'nickname', 'stage', 'exp', 'info1', 'info2', 'info3'], us],
+      '文章': [['id', 'board', 'author_name', 'title', 'body', 'is_digest', 'digest_by', 'created_at', 'edited_at'], th.map(r => ({ ...r, board: bn[r.board_id], is_digest: r.is_digest ? 1 : 0 }))],
+      '回覆': [['id', 'thread_id', 'author_name', 'body', 'created_at', 'edited_at'], rp],
+      '公告': [['id', 'title', 'content', 'author_name', 'created_at', 'updated_at'], po],
+      '討論區權限': [ACOLS, acc]};
+    const wb = XLSX.utils.book_new();
+    for (const [name, [cols, rows]] of Object.entries(defs)) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cols, ...rows.map(r => cols.map(c => r[c] ?? ''))]), name);
+    XLSX.writeFile(wb, `site-data-${stamp()}.xlsx`);
+    log.textContent = '已匯出：' + Object.entries(defs).map(([k, v]) => `${k} ${v[1].length} 筆`).join('、');
+  } catch (e) { log.textContent = '匯出失敗：' + (e.message || e); }
 }
 async function createUser() {
   if (!pwOk($('#n_pw').value)) return fail(PW_MSG);
