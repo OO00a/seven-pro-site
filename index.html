@@ -148,19 +148,22 @@ async function profile() {
     sb.from('profiles').select('*').eq('id', me.id).single(),
     sb.from('user_permissions').select('*').eq('user_id', me.id)]);
   me = p;
+  const { data: pts } = await sb.rpc('my_points_received');
   const lv = Object.fromEntries((perms || []).map(x => [x.field, x.level]));
-  let h = `<div class="card"><h2>我的資料</h2><label>使用者編號</label><input value="${esc(p.user_code)}" disabled>`;
+  let h = `<div class="card"><h2>我的資料</h2><label>使用者編號</label><input value="${esc(p.user_code)}" disabled><label title="${WP_TIP}" style="cursor:help">智慧點 ⓘ</label><input value="${pts > 0 ? '+' : ''}${pts ?? 0}" disabled title="${WP_TIP}">`;
   for (const [k, name] of Object.entries(FIELDS)) {
     if ((lv[k] || 'none') === 'none') continue;
     h += `<label>${name}</label><input data-f="${k}" value="${esc(p[k])}" ${lv[k] === 'write' ? '' : 'disabled'}>`;
   }
   $('#app').innerHTML = h + `<button class="p" onclick="saveMe()">儲存修改</button></div>
+    <div class="card"><h2>我給出的智慧點</h2><div id="wp_list" class="mut">載入中…</div></div>
     <div class="card"><h2>修改密碼</h2>
     <label>目前密碼</label><input id="pw_old" type="password" autocomplete="current-password">
     <label>新密碼（至少 9 碼，含英文字母與數字）</label><input id="pw_new" type="password" autocomplete="new-password">
     <label>再輸入一次新密碼</label><input id="pw_new2" type="password" autocomplete="new-password">
     <button class="p" onclick="changePw()">更新密碼</button></div>`;
-  collapsify('#app > .card:nth-child(2)');
+  collapsify('#app > .card:nth-child(3)');
+  loadWisdom();
 }
 const pwOk = p => p.length >= 9 && /[A-Za-z]/.test(p) && /\d/.test(p);
 const PW_MSG = '密碼至少 9 碼，且需同時包含英文字母與數字';
@@ -430,7 +433,8 @@ function privacy() {
     <p><b>技術上的限制：</b>私訊以一般文字（未端對端加密）儲存在資料庫服務 Supabase。資料庫的實際維運者在技術上具有存取資料庫的能力；本站不會主動查看私訊，僅在法律要求時才可能配合提供。</p>
     <p><b>保存與刪除：</b>私訊隨帳號刪除一併刪除。如需刪除資料請聯絡網站管理員。</p>
     <p><b>備份與復原：</b>網站的備份不包含私人訊息。若網站因故需要重建，私訊可能無法復原，請自行定期下載自己的私訊（「訊息」頁面有下載按鈕）。</p>
-    <p><b>遊戲資料：</b>經驗值由伺服器驗證，時間異常的通關紀錄不會計入。</p></div>`;
+    <p><b>遊戲資料：</b>經驗值由伺服器驗證，時間異常的通關紀錄不會計入。</p>
+    <p><b>智慧點：</b>討論區每篇文章與回覆的總智慧點，所有能瀏覽的人都看得到；你個人給了誰多少，只有你自己看得到。你在「我的資料」可以看到別人給你的總和。管理員可以匯出「誰給了誰多少智慧點」的彙總資料（不含針對哪一則內容），管理員無法修改任何人的智慧點。私訊與公告沒有智慧點。</p></div>`;
 }
 
 // ===== 公式渲染（KaTeX）：使用者文字一律以純文字放入頁面，只有 $…$ 片段交給 KaTeX =====
@@ -589,22 +593,27 @@ async function thread(id) {
   const { data: t } = await sb.from('threads').select('*').eq('id', id).single();
   if (!t) { $('#app').innerHTML = '<div class="card">找不到這篇文章</div>'; return; }
   const { data: rs } = await sb.from('replies').select('*').eq('thread_id', id).order('created_at').limit(300);
+  const rids = (rs || []).map(r => r.id);
+  const tr = await myRatings('thread', [id]), rr = await myRatings('reply', rids);
+  const tp = await itemPoints('thread', [id]), rpt = await itemPoints('reply', rids);
   const canD = isAdmin() || me.stage >= 10;
   let canReply = true;
   if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', t.board_id).eq('user_id', me.id); const a = (data || [])[0]; canReply = !a || (a.can_view && a.can_reply); }
   $('#app').innerHTML = `<div class="card"><a href="#b/${t.board_id}">← 返回看板</a><h2 style="margin-top:10px">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</h2>
     <div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}${t.is_digest ? '・' + esc(t.digest_by) + ' 收錄' : ''}${t.edited_at ? '・已編輯' : ''}</div>
     <div class="ann" id="tb" style="margin:12px 0"></div>
-    ${canD ? `<button class="s" onclick="digest(${id},${!t.is_digest})">${t.is_digest ? '移出精華區' : '收錄進精華區'}</button>` : ''}
-    ${t.author_id === me.id ? `<button class="s" style="margin-left:8px" onclick="editThread(${id})">編輯</button>` : ''}${isAdmin() || t.author_id === me.id ? `<button class="s" style="margin-left:8px" onclick="delThread(${id},${t.board_id})">刪除文章</button>` : ''}</div>
+    ${canD && !t.deleted_at ? `<button class="s" onclick="digest(${id},${!t.is_digest})">${t.is_digest ? '移出精華區' : '收錄進精華區'}</button>` : ''}
+    ${t.author_id === me.id && !t.deleted_at ? `<button class="s" style="margin-left:8px" onclick="editThread(${id})">編輯</button>` : ''}${isAdmin() || (t.author_id === me.id && !t.deleted_at && !t.is_digest) ? `<button class="s" style="margin-left:8px" onclick="delThread(${id},${t.board_id})">刪除文章</button>` : ''}</div>
     <div id="rl"></div>
     ${canReply ? `<div class="card"><h2>回覆</h2><textarea id="f_b" rows="4"></textarea>${lxBox('f_b')}<button class="p" onclick="reply(${id})">送出回覆</button></div>` : '<div class="card mut">你在這個討論區沒有回覆的權限。</div>'}`;
   renderRich($('#tb'), t.body);
+  if (!t.deleted_at) $('#tb').after(rateBar('thread', id, tr[id] || 0, tp[id] || 0, !!t.author_id && t.author_id !== me.id));
   (rs || []).forEach((r, i) => {
     const d = document.createElement('div'); d.className = 'card'; d.innerHTML = '<div class="mut"></div><div class="ann"></div>';
     d.children[0].textContent = `#${i + 1}　${r.author_name}・${new Date(r.created_at).toLocaleString()}${r.edited_at ? '・已編輯' : ''}`; renderRich(d.children[1], r.body);
+    d.append(rateBar('reply', r.id, rr[r.id] || 0, rpt[r.id] || 0, !!r.author_id && r.author_id !== me.id));
     if (r.author_id === me.id) { const b = document.createElement('button'); b.className = 's'; b.textContent = '編輯'; b.style.marginRight = '8px'; b.onclick = () => editReply(r.id, id); d.append(b); }
-    if (isAdmin() || r.author_id === me.id) { const b = document.createElement('button'); b.className = 's'; b.textContent = '刪除'; b.onclick = () => delReply(r.id, id); d.append(b); }
+    if (isAdmin() || (r.author_id === me.id && !t.is_digest)) { const b = document.createElement('button'); b.className = 's'; b.textContent = '刪除'; b.onclick = () => delReply(r.id, id); d.append(b); }
     $('#rl').append(d);
   });
 }
@@ -647,11 +656,14 @@ async function reply(tid) {
 }
 async function digest(id, flag) { const { error } = await sb.rpc('set_digest', { tid: id, flag }); error ? fail(error) : thread(id); }
 async function delThread(id, bid) {
-  if (!confirm('確定刪除整篇文章與所有回覆？無法復原')) return;
+  const msg = isAdmin()
+    ? '管理員刪除會連同所有回覆整篇刪除，並返還這篇文章與所有回覆已獲得的智慧點評價。無法復原。\n\n確定刪除？'
+    : '刪除後，這篇文章獲得的智慧點評價會全部收回（歸 0）。\n\n若已有人回覆，回覆會保留，這篇文章的標題會變成「正文已刪除，仍有回復串」，其他人回覆所獲得的智慧點不會返還。\n\n已收錄精華區的文章無法刪除。\n\n確定刪除？';
+  if (!confirm(msg)) return;
   const { error } = await sb.rpc('delete_thread', { tid: id }); error ? fail(error) : (location.hash = '#b/' + bid);
 }
 async function delReply(rid, tid) {
-  if (!confirm('確定刪除這則回覆？')) return;
+  if (!confirm('刪除這則回覆後，它獲得的智慧點評價也會一併收回。確定刪除？')) return;
   const { error } = await sb.rpc('delete_reply', { rid }); error ? fail(error) : thread(tid);
 }
 
@@ -679,6 +691,7 @@ async function exportBackup() {
   try {
     const ord = { profiles: 'user_code', user_permissions: 'user_id,field', board_access: 'board_id,user_id', boards: 'id', posts: 'id', threads: 'id', replies: 'id', site_settings: 'id' };
     const tables = {}; for (const t in ord) tables[t] = await fetchAll(t, ord[t]);
+    const wp = await sb.rpc('admin_wisdom_export'); if (!wp.error) tables.wisdom_points = wp.data;
     dl(`backup-${stamp()}.json`, JSON.stringify({ app: 'member-site', version: 1, exported_at: new Date().toISOString(), tables }, null, 1), 'application/json');
     log.textContent = '已下載：' + Object.entries(tables).map(([k, v]) => `${k} ${v.length} 筆`).join('、');
   } catch (e) { log.textContent = '備份失敗：' + (e.message || e); }
@@ -741,18 +754,61 @@ async function exportXlsx() {
   const log = $('#ex_log'); log.textContent = '匯出中…';
   try {
     const [bs, us, th, rp, po] = await Promise.all([fetchAll('boards', 'id'), fetchAll('profiles', 'user_code'), fetchAll('threads', 'id'), fetchAll('replies', 'id'), fetchAll('posts', 'id')]);
-    const bn = Object.fromEntries(bs.map(b => [b.id, b.name])), acc = await loadAccess();
+    const bn = Object.fromEntries(bs.map(b => [b.id, b.name])), acc = await loadAccess(), wp = await sb.rpc('admin_wisdom_export');
+    if (wp.error) throw wp.error;
     const defs = {
       '使用者': [['email', 'user_code', 'nickname', 'stage', 'exp', 'info1', 'info2', 'info3'], us],
       '文章': [['id', 'board', 'author_name', 'title', 'body', 'is_digest', 'digest_by', 'created_at', 'edited_at'], th.map(r => ({ ...r, board: bn[r.board_id], is_digest: r.is_digest ? 1 : 0 }))],
       '回覆': [['id', 'thread_id', 'author_name', 'body', 'created_at', 'edited_at'], rp],
       '公告': [['id', 'title', 'content', 'author_name', 'created_at', 'updated_at'], po],
-      '討論區權限': [ACOLS, acc]};
+      '討論區權限': [ACOLS, acc],
+      '智慧點': [['rater_code', 'rater_name', 'target_code', 'target_name', 'points', 'ratings'], wp.data || []]};
     const wb = XLSX.utils.book_new();
     for (const [name, [cols, rows]] of Object.entries(defs)) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cols, ...rows.map(r => cols.map(c => r[c] ?? ''))]), name);
     XLSX.writeFile(wb, `site-data-${stamp()}.xlsx`);
     log.textContent = '已匯出：' + Object.entries(defs).map(([k, v]) => `${k} ${v[1].length} 筆`).join('、');
   } catch (e) { log.textContent = '匯出失敗：' + (e.message || e); }
+}
+const WP_TIP = '這是站上所有User對你在本站所有討論區發言的總評，撤除文章會返還該篇的評價計算';
+const BULB = '💡';
+const VANISH = '<svg viewBox="0 0 20 20" width="18" height="18" style="vertical-align:-3px" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 6V1.5M13.46 8l3.9-2.25M13.46 12l3.9 2.25M10 14v4.5M6.54 12l-3.9 2.25M6.54 8l-3.9-2.25"/></svg>';
+async function myRatings(kind, ids) {
+  if (!ids.length) return {};
+  const { data } = await sb.from('wisdom_ratings').select('item_id,value').eq('kind', kind).in('item_id', ids);
+  return Object.fromEntries((data || []).map(x => [x.item_id, x.value]));
+}
+async function itemPoints(kind, ids) {
+  if (!ids.length) return {};
+  const { data } = await sb.rpc('item_points', { p_kind: kind, p_ids: ids });
+  return Object.fromEntries((data || []).map(x => [x.item_id, Number(x.points)]));
+}
+function rateBar(kind, id, val, total, canRate) {
+  const w = document.createElement('div'); w.style.cssText = 'margin-top:8px;display:flex;align-items:center;flex-wrap:wrap;gap:6px';
+  const draw = v => {
+    w.innerHTML = '';
+    if (canRate) {
+      [[1, BULB, '給智慧點 +1'], [-1, VANISH, '給智慧點 −1']].forEach(([n, ico, tip]) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 's'; b.title = tip; b.innerHTML = ico;
+        b.style.cssText = 'padding:2px 10px;font-size:16px;' + (v === n ? 'background:var(--acc);color:#fff;border-color:var(--acc)' : '');
+        b.onclick = () => set(n); w.append(b);
+      });
+      if (v) { const r = document.createElement('button'); r.type = 'button'; r.className = 's'; r.textContent = '收回'; r.onclick = () => set(0); w.append(r); }
+    }
+    const t = document.createElement('span'); t.className = 'mut'; t.title = '這則內容獲得的智慧點總和';
+    t.textContent = `智慧點 ${total > 0 ? '+' : ''}${total}`; w.append(t);
+  };
+  const set = async n => {
+    const { data, error } = await sb.rpc('rate_item', { p_kind: kind, p_item: id, p_value: n });
+    if (error) return fail(error); val = n; total = data; draw(n);
+  };
+  draw(val); return w;
+}
+async function loadWisdom() {
+  const { data, error } = await sb.rpc('my_wisdom'), box = $('#wp_list'); if (!box) return;
+  if (error) { box.textContent = error.message; return; }
+  box.className = '';
+  box.innerHTML = `<p class="mut">你給其他使用者的智慧點，只有你看得到，對方看不到。在討論區的文章與回覆旁按 ${BULB} 是 +1、按 ${VANISH} 是 −1，可隨時按「收回」。每則內容的總智慧點是公開的，但你給了誰多少只有你看得到。起始為 0，沒有上下限。</p>` +
+    (data.length ? `<table><tr><th>暱稱</th><th>智慧點</th></tr>${data.map(x => `<tr><td>${esc(x.nickname)}</td><td>${x.points > 0 ? '+' : ''}${x.points}</td></tr>`).join('')}</table>` : '<span class="mut">你還沒有給過任何人智慧點。</span>');
 }
 async function createUser() {
   if (!pwOk($('#n_pw').value)) return fail(PW_MSG);
