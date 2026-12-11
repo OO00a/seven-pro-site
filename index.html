@@ -77,9 +77,9 @@ function route() {
   if (me) badge();
   if (page === 'privacy') return privacy();
   if (me && page === 'ann') return ann();
-  if (me && page === 'b') return board(+arg);
+  if (me && page === 'b') return board(arg);
   if (me && page === 't') return thread(+arg);
-  if (me && page === 'new') return editor(+arg);
+  if (me && page === 'new') return editor(arg);
   if (me && page === 'game') return game();
   if (me && page === 'msg') return msgPage();
   if (page === 'admin' && isAdmin()) return admin();
@@ -404,19 +404,33 @@ async function msgPage() {
   const { data } = await sb.from('messages').select('*').order('created_at', { ascending: false }).limit(100);
   const rx = (data || []).filter(m => m.recipient_id === me.id), tx = (data || []).filter(m => m.sender_id === me.id);
   $('#app').innerHTML = `<div class="card"><h2>寫訊息</h2><label>收件人的使用者編號</label><input id="m_to">
-    <label>內容（最多 1000 字）</label><textarea id="m_body" rows="4" maxlength="1000"></textarea>${lxBox('m_body')}
+    <label>內容（最多 255 字）</label><textarea id="m_body" rows="4" maxlength="255"></textarea>${lxBox('m_body')}
     <button class="p" onclick="sendMsg()">傳送</button>
     <p class="mut">私訊只有你和收件人看得到，對方不在線也會收到，登入後在這裡查看。詳見<a href="#privacy">隱私權聲明</a>。</p>
     <p class="mut">⚠ 網站的備份<b>不包含私訊</b>。網站日後若需要重建，私訊可能無法復原，請定期下載自己的私訊。</p>
     <button class="s" type="button" onclick="exportMyMsgs()">下載我的私訊（TXT）</button></div>
     <div class="card"><h2>收件匣</h2><div id="m_rx"></div></div><div class="card"><h2>寄件備份</h2><div id="m_tx"></div></div>`;
   const fill = (id, arr, rcv) => {
-    const box = $(id); if (!arr.length) { box.innerHTML = '<span class="mut">沒有訊息</span>'; return; }
+    const box = $(id); box.innerHTML = '';
+    if (!arr.length) { box.innerHTML = '<span class="mut">沒有訊息</span>'; return; }
+    const boxes = [], bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;gap:12px;align-items:center;margin-bottom:6px';
+    bar.innerHTML = '<label style="margin:0;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" class="ck-all"> 全選</label><button class="s" type="button">刪除所選</button>';
+    bar.querySelector('.ck-all').onchange = e => boxes.forEach(c => c.checked = e.target.checked);
+    bar.querySelector('button').onclick = async () => {
+      const ids = boxes.filter(c => c.checked).map(c => Number(c.value));
+      if (!ids.length) return fail('請先勾選要刪除的私訊');
+      if (!(await confirmDanger('此動作不可恢復，確認刪除嗎？'))) return;
+      const { error } = await sb.rpc('delete_messages', { p_ids: ids });
+      error ? fail(error) : msgPage();
+    };
+    box.append(bar);
     arr.forEach(m => {
-      const d = document.createElement('div'); d.style.cssText = 'border-bottom:1px solid var(--line);padding:8px 0';
-      d.innerHTML = '<div class="mut"></div><div class="ann"></div>';
-      d.children[0].textContent = (rcv ? `來自 ${m.sender_name}（${m.sender_code}）` : `寄給 ${m.recipient_code}`) + '・' + new Date(m.created_at).toLocaleString() + (rcv && !m.read_at ? '・🔵新' : '');
-      renderRich(d.children[1], m.body); box.append(d);
+      const d = document.createElement('div'); d.style.cssText = 'border-bottom:1px solid var(--line);padding:8px 0;display:flex;gap:10px';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.value = m.id; c.style.cssText = 'width:auto;margin-top:4px'; boxes.push(c);
+      const body = document.createElement('div'); body.style.flex = '1'; body.innerHTML = '<div class="mut"></div><div class="ann"></div>';
+      body.children[0].textContent = (rcv ? `來自 ${m.sender_name}（${m.sender_code}）` : `寄給 ${m.recipient_code}`) + '・' + new Date(m.created_at).toLocaleString() + (rcv && !m.read_at ? '・🔵新' : '');
+      renderRich(body.children[1], m.body); d.append(c, body); box.append(d);
     });
   };
   fill('#m_rx', rx, true); fill('#m_tx', tx, false);
@@ -431,7 +445,7 @@ function privacy() {
     <p><b>蒐集的資料：</b>Email、使用者編號、暱稱、階段、經驗值、個人資訊、遊戲進度，以及你寄出與收到的私訊。</p>
     <p><b>私人訊息：</b>僅寄件人與收件人能在本站閱讀。包含最高管理員在內，任何網站管理員都無法透過本站介面或後台查看私訊內容。</p>
     <p><b>技術上的限制：</b>私訊以一般文字（未端對端加密）儲存在資料庫服務 Supabase。資料庫的實際維運者在技術上具有存取資料庫的能力；本站不會主動查看私訊，僅在法律要求時才可能配合提供。</p>
-    <p><b>保存與刪除：</b>私訊隨帳號刪除一併刪除。如需刪除資料請聯絡網站管理員。</p>
+    <p><b>保存與刪除：</b>你可以刪除自己收件匣或寄件備份中的私訊，刪除只影響你自己的信箱，不會刪除對方信箱中的副本，雙方都刪除後才會從資料庫移除。私訊也會隨帳號刪除一併刪除。如需刪除資料請聯絡網站管理員。</p>
     <p><b>備份與復原：</b>網站的備份不包含私人訊息。若網站因故需要重建，私訊可能無法復原，請自行定期下載自己的私訊（「訊息」頁面有下載按鈕）。</p>
     <p><b>遊戲資料：</b>經驗值由伺服器驗證，時間異常的通關紀錄不會計入。</p>
     <p><b>智慧點：</b>討論區每篇文章與回覆的總智慧點，所有能瀏覽的人都看得到；你個人給了誰多少，只有你自己看得到。你在「我的資料」可以看到別人給你的總和。管理員可以匯出「誰給了誰多少智慧點」的彙總資料（不含針對哪一則內容），管理員無法修改任何人的智慧點。私訊與公告沒有智慧點。</p></div>`;
@@ -568,30 +582,34 @@ async function home() {
   const { data: bs, error } = await sb.from('boards').select('*').order('id');
   if (error) { $('#app').innerHTML = '<div class="card"><h2>讀取看板失敗</h2><p>' + esc(error.message) + '</p></div>'; return; }
   if (!bs.length) { $('#app').innerHTML = '<div class="card"><h2>沒有讀到任何看板</h2><p class="mut">資料庫有看板資料時，通常是讀取權限規則（RLS policy）沒有建立或 is_member() 判斷為否。</p></div>'; return; }
-  const hid = new Set(isAdmin() ? [] : ((await sb.from('board_access').select('board_id,can_view').eq('user_id', me.id)).data || []).filter(x => !x.can_view).map(x => x.board_id));
-  $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${bs.filter(b => !hid.has(b.id)).map(b => `<a href="#b/${b.id}" style="color:var(--ink);font-size:24px;padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}</a>`).join('')}</div></div>`;
+  const { data: ub } = await sb.rpc('board_unread'), un = Object.fromEntries((ub || []).map(x => [x.board_id, Number(x.n)]));
+  $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${bs.map(b => `<a href="#b/${b.code}" style="color:var(--ink);font-size:24px;padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}${un[b.id] ? `<span title="未讀文章" style="font-size:14px;background:#d04a4a;color:#fff;border-radius:10px;padding:1px 8px;margin-left:8px;vertical-align:middle">${un[b.id]}</span>` : ''}</a>`).join('')}</div></div>`;
 }
-async function board(id, tab) {
+async function board(code, tab) {
   if (tab) bTab = tab;
-  const { data: b } = await sb.from('boards').select('*').eq('id', id).single();
+  const { data: b } = await sb.from('boards').select('*').eq('code', code).single();
   if (!b) return home();
+  const id = b.id;
   let q = sb.from('threads').select('id,title,author_name,is_digest,created_at').eq('board_id', id).order('last_reply_at', { ascending: false }).limit(50);
   if (bTab === 'digest') q = q.eq('is_digest', true);
   const { data: ts } = await q;
+  const { data: ur } = await sb.rpc('unread_thread_ids', { p_board: id }), unread = new Set((ur || []).map(Number));
   let acc = null;
   if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', id).eq('user_id', me.id); acc = (data || [])[0] || null; }
-  if (acc && !acc.can_view) { $('#app').innerHTML = `<div class="card"><h2>${esc(b.name)}</h2><p>你沒有瀏覽這個討論區的權限。</p><a href="#home">← 全部討論區</a></div>`; return; }
+  if (acc && !acc.can_view) return home();
   const canPost = isAdmin() || !!(acc && acc.can_post);
   $('#app').innerHTML = `<div class="card"><h2>${esc(b.name)}</h2>
-    <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'all')">全部文章</button>
-    <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board(${id},'digest')">🏆 精華區</button>
-    ${canPost ? `<button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${id}'">發表文章</button>` : '<span class="mut" style="margin-left:12px">僅發言人可發文，其他人可回覆</span>'}
+    <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','all')">全部文章</button>
+    <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','digest')">🏆 精華區</button>
+    ${canPost ? `<button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${code}'">發表文章</button>` : '<span class="mut" style="margin-left:12px">僅發言人可發文，其他人可回覆</span>'}
     <a href="#home" style="margin-left:12px">← 全部討論區</a></div>
-    <div class="card">${(ts || []).map(t => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="#t/${t.id}">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</a><div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}</div></div>`).join('') || '<span class="mut">還沒有文章</span>'}</div>`;
+    <div class="card">${(ts || []).map(t => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="#t/${t.id}">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</a>${unread.has(t.id) ? ' <span style="font-size:12px;font-weight:700;background:#d04a4a;color:#fff;border-radius:4px;padding:1px 6px;margin-left:6px">NEW</span>' : ''}<div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}</div></div>`).join('') || '<span class="mut">還沒有文章</span>'}</div>`;
 }
 async function thread(id) {
   const { data: t } = await sb.from('threads').select('*').eq('id', id).single();
   if (!t) { $('#app').innerHTML = '<div class="card">找不到這篇文章</div>'; return; }
+  await sb.rpc('mark_thread_viewed', { tid: id });
+  const bc = ((await sb.from('boards').select('code').eq('id', t.board_id).single()).data || {}).code || '';
   const { data: rs } = await sb.from('replies').select('*').eq('thread_id', id).order('created_at').limit(300);
   const rids = (rs || []).map(r => r.id);
   const tr = await myRatings('thread', [id]), rr = await myRatings('reply', rids);
@@ -599,11 +617,11 @@ async function thread(id) {
   const canD = isAdmin() || me.stage >= 10;
   let canReply = true;
   if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', t.board_id).eq('user_id', me.id); const a = (data || [])[0]; canReply = !a || (a.can_view && a.can_reply); }
-  $('#app').innerHTML = `<div class="card"><a href="#b/${t.board_id}">← 返回看板</a><h2 style="margin-top:10px">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</h2>
+  $('#app').innerHTML = `<div class="card"><a href="#b/${bc}">← 返回看板</a><h2 style="margin-top:10px">${t.is_digest ? '🏆 ' : ''}${esc(t.title)}</h2>
     <div class="mut">${esc(t.author_name)}・${new Date(t.created_at).toLocaleString()}${t.is_digest ? '・' + esc(t.digest_by) + ' 收錄' : ''}${t.edited_at ? '・已編輯' : ''}</div>
     <div class="ann" id="tb" style="margin:12px 0"></div>
     ${canD && !t.deleted_at ? `<button class="s" onclick="digest(${id},${!t.is_digest})">${t.is_digest ? '移出精華區' : '收錄進精華區'}</button>` : ''}
-    ${t.author_id === me.id && !t.deleted_at ? `<button class="s" style="margin-left:8px" onclick="editThread(${id})">編輯</button>` : ''}${isAdmin() || (t.author_id === me.id && !t.deleted_at && !t.is_digest) ? `<button class="s" style="margin-left:8px" onclick="delThread(${id},${t.board_id})">刪除文章</button>` : ''}</div>
+    ${t.author_id === me.id && !t.deleted_at ? `<button class="s" style="margin-left:8px" onclick="editThread(${id})">編輯</button>` : ''}${isAdmin() || (t.author_id === me.id && !t.deleted_at && !t.is_digest) ? `<button class="s" style="margin-left:8px" onclick="delThread(${id},'${bc}')">刪除文章</button>` : ''}</div>
     <div id="rl"></div>
     ${canReply ? `<div class="card"><h2>回覆</h2><textarea id="f_b" rows="4"></textarea>${lxBox('f_b')}<button class="p" onclick="reply(${id})">送出回覆</button></div>` : '<div class="card mut">你在這個討論區沒有回覆的權限。</div>'}`;
   renderRich($('#tb'), t.body);
@@ -617,16 +635,21 @@ async function thread(id) {
     $('#rl').append(d);
   });
 }
-async function editor(bid, tid) {
-  let t = null;
-  if (!tid && !isAdmin()) {
-    const { data: sp } = await sb.from('board_access').select('*').eq('board_id', bid).eq('user_id', me.id);
-    if (!sp || !sp.length || !sp[0].can_post || !sp[0].can_view) { $('#app').innerHTML = `<div class="card">這個討論區只有發言人可以發文。<a href="#b/${bid}">返回</a></div>`; return; }
-  }
+async function editor(arg, tid) {
+  let t = null, b = null, bid = 0;
   if (tid) { ({ data: t } = await sb.from('threads').select('*').eq('id', tid).single()); if (!t || t.author_id !== me.id) return home(); }
+  else {
+    ({ data: b } = await sb.from('boards').select('id,code').eq('code', arg).single());
+    if (!b) { fail('角色陷入空間迷航…正重新返回航道'); return home(); }
+    bid = b.id;
+    if (!isAdmin()) {
+      const { data: sp } = await sb.from('board_access').select('*').eq('board_id', bid).eq('user_id', me.id);
+      if (!sp || !sp.length || !sp[0].can_post || !sp[0].can_view) { $('#app').innerHTML = `<div class="card">這個討論區只有發言人可以發文。<a href="#b/${b.code}">返回</a></div>`; return; }
+    }
+  }
   $('#app').innerHTML = `<div class="card"><h2>${t ? '編輯文章' : '發表文章'}</h2><label>標題（最多 100 字，純文字）</label><input id="f_t" maxlength="100">
     <label>內容（純文字；公式用 $行內$ 或 $$區塊$$）</label><textarea id="f_b" rows="10"></textarea>${lxBox('f_b')}
-    <div style="margin-top:12px"><button class="s" onclick="renderRich($('#pv'), $('#f_b').value)">預覽全文</button> <button class="p" style="margin:0 0 0 8px" onclick="${t ? `saveThread(${t.id})` : `sendThread(${bid})`}">${t ? '儲存' : '發表'}</button> <a href="${t ? '#t/' + t.id : '#b/' + bid}" style="margin-left:12px">取消</a></div>
+    <div style="margin-top:12px"><button class="s" onclick="renderRich($('#pv'), $('#f_b').value)">預覽全文</button> <button class="p" style="margin:0 0 0 8px" onclick="${t ? `saveThread(${t.id})` : `sendThread(${bid})`}">${t ? '儲存' : '發表'}</button> <a href="${t ? '#t/' + t.id : '#b/' + b.code}" style="margin-left:12px">取消</a></div>
     <div id="pv" class="ann" style="margin-top:12px"></div></div>`;
   if (t) { $('#f_t').value = t.title; $('#f_b').value = t.body; }
 }
@@ -809,6 +832,19 @@ async function loadWisdom() {
   box.className = '';
   box.innerHTML = `<p class="mut">你給其他使用者的智慧點，只有你看得到，對方看不到。在討論區的文章與回覆旁按 ${BULB} 是 +1、按 ${VANISH} 是 −1，可隨時按「收回」。每則內容的總智慧點是公開的，但你給了誰多少只有你看得到。起始為 0，沒有上下限。</p>` +
     (data.length ? `<table><tr><th>暱稱</th><th>智慧點</th></tr>${data.map(x => `<tr><td>${esc(x.nickname)}</td><td>${x.points > 0 ? '+' : ''}${x.points}</td></tr>`).join('')}</table>` : '<span class="mut">你還沒有給過任何人智慧點。</span>');
+}
+function confirmDanger(msg) {
+  return new Promise(res => {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px';
+    ov.innerHTML = '<div role="alertdialog" aria-modal="true" style="background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:20px;max-width:360px;width:100%"><p class="dg-msg" style="margin:0 0 16px;font-size:1.05rem"></p><div style="display:flex;gap:12px;justify-content:flex-end;align-items:center"><button type="button" class="s dg-no">取消</button><button type="button" class="dg-yes" style="background:#c62828;color:#fff;border:2px solid #fff;box-shadow:0 0 0 2px #c62828;border-radius:6px;padding:8px 18px;font:inherit;font-weight:700;cursor:pointer">永久刪除</button></div></div>';
+    ov.querySelector('.dg-msg').textContent = msg;
+    const done = v => { ov.remove(); res(v); };
+    ov.querySelector('.dg-no').onclick = () => done(false);
+    ov.querySelector('.dg-yes').onclick = () => done(true);
+    ov.onclick = e => { if (e.target === ov) done(false); };
+    document.body.append(ov); ov.querySelector('.dg-no').focus();
+  });
 }
 async function createUser() {
   if (!pwOk($('#n_pw').value)) return fail(PW_MSG);
