@@ -27,7 +27,7 @@ window.Games = window.Games || {};
     api = a; root = el; G = null; sid = null; lives = 0; K.l = K.r = K.j = 0;
     root.innerHTML = `<p class="mut">← → 或 A D 移動，↑ W 或空白鍵跳躍。踩扁紅色敵人、避開坑洞，抵達右端旗幟即過關，每過 1 關經驗值 +1。<br>
       投 1 枚代幣可玩 3UP（3 條命），3 條命用完就 GAME OVER，要再投幣。過關後繼續下一關不用再投幣。</p>
-    <div style="margin:8px 0"><button class="p" style="margin:0" id="pf-go">🪙 投幣開始（3UP）</button> <span id="pf-info" class="mut"></span></div>
+    <div style="margin:8px 0"><button class="p" style="margin:0" id="pf-go">${api.COIN} 投幣開始（3UP）</button> <span id="pf-info" class="mut"></span></div>
     <canvas id="pf-cv" width="800" height="450" style="display:none;width:100%;border:1px solid var(--line);border-radius:8px;touch-action:none"></canvas>
     <div id="pf-tc" style="display:none;justify-content:space-between;margin-top:10px"><div><button class="s" data-k="l">◀</button> <button class="s" data-k="r">▶</button></div><button class="s" data-k="j">跳</button></div>`;
     btn = root.querySelector('#pf-go'); info = root.querySelector('#pf-info'); cv = root.querySelector('#pf-cv');
@@ -64,7 +64,7 @@ window.Games = window.Games || {};
   }
   function die() {
     lives--; api.sb.rpc('game_die', { p_session: sid }).then(() => {});
-    if (lives <= 0) { G.run = false; G.over = true; draw(); showEnd('GAME OVER，要再玩請投幣', '🪙 投幣再玩'); return; }
+    if (lives <= 0) { G.run = false; G.over = true; draw(); showEnd('GAME OVER，要再玩請投幣', `${api.COIN} 投幣再玩`); return; }
     Object.assign(G.p, { x: 40, y: 300, vx: 0, vy: 0 }); G.lv.en.forEach(e => e.dead = 0);
   }
   function step() {
@@ -84,7 +84,7 @@ window.Games = window.Games || {};
     if (p.y > 520) return die();
     if (p.x > lv.W - 60) { G.run = false; K.l = K.r = K.j = 0; finish(); }
   }
-  function showEnd(msg, label) { info.textContent = msg; btn.textContent = label; btn.style.display = ''; btn.disabled = false; }
+  function showEnd(msg, label) { info.textContent = msg; btn.innerHTML = label; btn.style.display = ''; btn.disabled = false; }
   async function finish() {
     const { data, error } = await api.sb.rpc('game_finish', { rid: G.id });
     if (!root) return;

@@ -114,7 +114,12 @@ window.Games = window.Games || {};
     if (!root) return;
     if (error) result.msg = '⚠ ' + error.message;
     else { result.reward = data.reward; api.setCoins(data.coins); }
-    btn.textContent = '🪙 投幣再玩'; btn.style.display = ''; btn.disabled = false;
+    btn.innerHTML = `${api.COIN} 投幣再玩`; btn.style.display = ''; btn.disabled = false;
+  }
+  function coinIcon(c, x, y) {            // ○ 裡面有 $
+    c.save(); c.strokeStyle = '#ffe000'; c.fillStyle = '#ffe000'; c.lineWidth = 2;
+    c.beginPath(); c.arc(x, y, 10, 0, 7); c.stroke();
+    c.font = 'bold 14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('$', x, y + 1); c.restore();
   }
   function prize(n) {
     if (n <= 3 || n === 10) return ['小卷冰淇淋大娃娃 1隻', '#ffe000', true];
@@ -183,7 +188,9 @@ window.Games = window.Games || {};
       c.font = '24px "Microsoft JhengHei","Noto Sans TC",sans-serif'; c.fillText(`總共投進 ${result.occupied} 個溝槽`, cx, 350);
       c.fillStyle = col; c.font = '28px "Microsoft JhengHei","Noto Sans TC",sans-serif'; c.fillText(top ? '恭喜獲得頭獎：' : '獎品揭曉：', cx, 410); c.fillText(pz, cx, 460);
       c.fillStyle = '#ffe000'; c.font = '24px "Microsoft JhengHei","Noto Sans TC",sans-serif';
-      c.fillText(result.msg || (result.reward ? `🪙 滿排獎勵：+${result.reward} 枚代幣` : '沒有滿排，這局沒有代幣獎勵'), cx, 530);
+      const line = result.msg || (result.reward ? `滿排獎勵：+${result.reward} 枚代幣` : '沒有滿排，這局沒有代幣獎勵');
+      c.fillText(line, cx, 530);
+      if (!result.msg && result.reward) coinIcon(c, cx - c.measureText(line).width / 2 - 16, 543);
       c.fillStyle = '#f04040'; c.fillText('點下方「投幣再玩」再來一局', cx, 590); c.textAlign = 'left';
     }
   }
@@ -192,7 +199,7 @@ window.Games = window.Games || {};
     api = a; root = el; TYPE = Math.floor(Math.random() * 2); BG = ['#a06020', '#202020'][TYPE];
     landed = []; sid = null; playing = false; finished = false; result = null; acc = 0; last = performance.now();
     root.innerHTML = `<p class="mut">按住 SPACE 蓄力、放開發射；珠子卡住時按 P 重發。投 1 枚代幣玩 20 顆珠，10 個溝槽全部有珠（滿排）可獲得 5 枚代幣。</p>
-      <div style="margin:8px 0"><button class="p" style="margin:0" id="pb-go">🪙 投幣開始</button> <span id="pb-info" class="mut"></span></div>
+      <div style="margin:8px 0"><button class="p" style="margin:0" id="pb-go">${api.COIN} 投幣開始</button> <span id="pb-info" class="mut"></span></div>
       <canvas id="pb-cv" width="${SW}" height="${SH}" style="display:block;margin:0 auto;height:min(78vh,${SH}px);max-width:100%;border:1px solid var(--line);border-radius:8px;touch-action:none"></canvas>
       <div id="pb-tc" style="display:none;justify-content:space-between;margin-top:10px"><button class="s" id="pb-fire">按住蓄力，放開發射</button><button class="s" id="pb-p">卡珠重發 (P)</button></div>`;
     cv = root.querySelector('#pb-cv'); ctx = cv.getContext('2d'); btn = root.querySelector('#pb-go'); info = root.querySelector('#pb-info');
