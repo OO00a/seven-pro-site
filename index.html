@@ -43,6 +43,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-s
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="games/platformer.js"></script>
 <script src="games/pinball.js"></script>
+<script src="apps/lunch.js"></script>
 <script>
 // ===== 只需修改這兩行（Dashboard → Project Settings → API；用 anon / publishable key，不是 service_role）=====
 const SUPABASE_URL = 'https://jqrrnntxmesbdfbnvedw.supabase.co';
@@ -77,6 +78,7 @@ function route() {
     ? `<a href="#home">首頁</a><a href="#ann">公告</a><a href="#boards">討論區</a><a href="#me">我的資料</a>${me.msg_enabled === false ? '' : '<a href="#msg">訊息<span id="badge"></span></a>'}<a href="#game">遊戲室</a>${isAdmin() ? '<a href="#admin">後台</a>' : ''}<button onclick="logout()">登出</button>`
     : '<a href="#home">首頁</a><a href="#login">登入</a>';
   if (page !== 'game') gameUnmount();
+  if (page !== 'lunch') appUnmount();
   if (me && me.msg_enabled !== false) badge();
   if (page === 'privacy') return privacy();
   if (me && page === 'ann') return ann();
@@ -85,6 +87,7 @@ function route() {
   if (me && page === 't') return thread(+arg);
   if (me && page === 'new') return editor(arg);
   if (me && page === 'game') return gameRoom(arg);
+  if (me && page === 'lunch') return lunchPage();
   if (me && page === 'msg') return msgPage();
   if (page === 'admin' && isAdmin()) return admin();
   if (page === 'me' && me) return profile();
@@ -222,7 +225,7 @@ async function admin() {
       <div class="row">${Object.entries(FIELDS).map(([k, n]) => `<div><label>${n}</label><select data-pm="${k}"><option value="">不更動</option>${Object.entries(LEVELS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>`).join('')}</div>
       <button class="p" onclick="bulkPerm()">套用</button></div>
     <div class="card"><h2>討論區權限（瀏覽／回覆／發言人）</h2>
-      <p class="mut">以 CSV 管理。欄位：board（討論區名稱）、user_code、view（可瀏覽）、reply（可回覆）、post（可發文，即發言人）；值填 1 或 0，留空代表不更動。沒有列出的人使用預設：可瀏覽、可回覆、不可發文。不能瀏覽的人也不能回覆；管理員不受限制。nickname 欄只供閱讀，匯入時忽略。<br>board 欄填「私訊」代表私訊功能：view 為 1 可使用、0 停用（reply、post 忽略），只有超級管理員可以設定。</p>
+      <p class="mut">以 CSV 管理。欄位：board（討論區名稱）、user_code、view（可瀏覽）、reply（可回覆）、post（可發文，即發言人）；值填 1 或 0，留空代表不更動。沒有列出的人使用預設：可瀏覽、可回覆、不可發文。不能瀏覽的人也不能回覆；管理員不受限制。nickname 欄只供閱讀，匯入時忽略。<br>board 欄填「私訊」代表私訊功能：view 為 1 可使用、0 停用（reply、post 忽略），只有超級管理員可以設定。停用時 reason 欄必填，原因會連同操作者與時間記錄起來，只有超級管理員查得到。</p>
       <label>匯出目前設定（可直接修改後再匯入）</label>
       <select id="ac_all"><option value="0">只列出有特別設定的人</option><option value="1">列出每位一般使用者在每個討論區的狀態</option></select>
       <button class="p" onclick="exportAccess()">匯出權限 CSV</button>
@@ -415,8 +418,9 @@ function privacy() {
     <p><b>保存與刪除：</b>你可以刪除自己收件匣或寄件備份中的私訊，刪除只影響你自己的信箱，不會刪除對方信箱中的副本，雙方都刪除後才會從資料庫移除。私訊也會隨帳號刪除一併刪除。如需刪除資料請聯絡網站管理員。</p>
     <p><b>備份與復原：</b>網站的備份不包含私人訊息。若網站因故需要重建，私訊可能無法復原，請自行定期下載自己的私訊（「訊息」頁面有下載按鈕）。</p>
     <p><b>遊戲資料：</b>經驗值由伺服器驗證，時間異常的通關紀錄不會計入。</p>
+    <p><b>訂便當：</b>只有名單內的使用者與管理員可以使用。結算前，一般使用者只看得到自己的訂單；負責人與管理員看得到全部；結算後，名單內的人都看得到訂購單。</p>
     <p><b>首頁公開內容：</b>管理員可以把公告或文章置於首頁，未登入的訪客也看得到。置於首頁的內容不顯示作者，系統會自動以 * 遮蔽偵測到的個人資訊（電子郵件、電話、身分證字號、使用者編號等），但無法保證完全偵測。</p>
-    <p><b>私訊功能的停用：</b>超級管理員可因違規（例如騷擾他人）停用某位使用者的私訊功能。停用期間，該使用者無法開啟自己的私訊；私訊內容不會因此被管理員看到。</p>
+    <p><b>私訊功能的停用：</b>超級管理員可因違規（例如騷擾他人）停用某位使用者的私訊功能。停用期間，該使用者無法開啟自己的私訊；私訊內容不會因此被管理員看到。每次停用或恢復，系統都會記錄對象、時間、操作的超級管理員與原因，只有超級管理員查得到。</p>
     <p><b>代幣與使用限制：</b>張貼文章、回覆他人的文章可獲得代幣，用於遊戲室，不因刪文或智慧點而收回。為避免洗版，一般使用者每小時最多張貼 1 篇文章、回覆 2 次、寄出 1 封私訊（管理員不受限）。系統通知由管理員寄出，收件人看到的寄件人為「系統通知」。</p>
     <p><b>智慧點：</b>討論區每篇文章與回覆的總智慧點，所有能瀏覽的人都看得到；你個人給了誰多少，只有你自己看得到。你在「我的資料」可以看到別人給你的總和。管理員可以匯出「誰給了誰多少智慧點」的彙總資料（不含針對哪一則內容），管理員無法修改任何人的智慧點。私訊與公告沒有智慧點。</p></div>`;
 }
@@ -553,7 +557,7 @@ async function boards() {
   if (error) { $('#app').innerHTML = '<div class="card"><h2>讀取看板失敗</h2><p>' + esc(error.message) + '</p></div>'; return; }
   if (!bs.length) { $('#app').innerHTML = '<div class="card"><h2>沒有讀到任何看板</h2><p class="mut">資料庫有看板資料時，通常是讀取權限規則（RLS policy）沒有建立或 is_member() 判斷為否。</p></div>'; return; }
   const { data: ub } = await sb.rpc('board_unread'), un = Object.fromEntries((ub || []).map(x => [x.board_id, Number(x.n)]));
-  $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${bs.map(b => `<a href="#b/${b.code}" style="color:var(--ink);font-size:24px;padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}${un[b.id] ? `<span title="未讀文章" style="font-size:14px;background:#d04a4a;color:#fff;border-radius:10px;padding:1px 8px;margin-left:8px;vertical-align:middle">${un[b.id]}</span>` : ''}</a>`).join('')}</div></div>`;
+  $('#app').innerHTML = `<div class="card"><h2>分科討論區</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px">${bs.flatMap(b => [`<a href="#b/${b.code}" style="color:var(--ink);font-size:24px;padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">${esc(b.name)}${un[b.id] ? `<span title="未讀文章" style="font-size:14px;background:#d04a4a;color:#fff;border-radius:10px;padding:1px 8px;margin-left:8px;vertical-align:middle">${un[b.id]}</span>` : ''}</a>`, ...(b.name === '午餐' && lunchEligible() ? [`<a href="#lunch" style="color:var(--ink);font-size:24px;padding:16px 8px;text-align:center;border:1px solid var(--line);border-radius:8px;text-decoration:none">🍱 訂便當</a>`] : [])]).join('')}</div></div>`;
 }
 async function board(code, tab) {
   if (tab) bTab = tab;
@@ -568,7 +572,7 @@ async function board(code, tab) {
   if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', id).eq('user_id', me.id); acc = (data || [])[0] || null; }
   if (acc && !acc.can_view) return boards();
   const canPost = isAdmin() || !!(acc && acc.can_post);
-  $('#app').innerHTML = `<div class="card"><h2>${esc(b.name)}</h2>
+  $('#app').innerHTML = `<div class="card">${b.name === '午餐' && lunchEligible() ? `<button class="s" style="float:right" onclick="location.hash='#lunch'">🍱 訂便當</button>` : ''}<h2>${esc(b.name)}</h2>
     <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','all')">全部文章</button>
     <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','digest')">🏆 精華區</button>
     ${canPost ? `<button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${code}'">發表文章</button>` : '<span class="mut" style="margin-left:12px">僅發言人可發文，其他人可回覆</span>'}
@@ -682,7 +686,7 @@ async function fetchAll(t, order) {
 async function exportBackup() {
   const log = $('#ex_log'); log.textContent = '備份中，請稍候…';
   try {
-    const ord = { profiles: 'user_code', user_permissions: 'user_id,field', board_access: 'board_id,user_id', boards: 'id', posts: 'id', threads: 'id', replies: 'id', site_settings: 'id' };
+    const ord = { profiles: 'user_code', user_permissions: 'user_id,field', board_access: 'board_id,user_id', msg_block_log: 'id', boards: 'id', posts: 'id', threads: 'id', replies: 'id', site_settings: 'id' };
     const tables = {}; for (const t in ord) tables[t] = await fetchAll(t, ord[t]);
     const wp = await sb.rpc('admin_wisdom_export'); if (!wp.error) tables.wisdom_points = wp.data;
     dl(`backup-${stamp()}.json`, JSON.stringify({ app: 'member-site', version: 1, exported_at: new Date().toISOString(), tables }, null, 1), 'application/json');
@@ -708,23 +712,25 @@ function collapsify(sel) {
     sm.append(h); d.append(sm); while (card.firstChild) d.append(card.firstChild); card.append(d);
   });
 }
-const ACOLS = ['board', 'user_code', 'nickname', 'view', 'reply', 'post'];
-function accessRows(bs, us, ac, all) {
+const ACOLS = ['board', 'user_code', 'nickname', 'view', 'reply', 'post', 'reason'];
+function accessRows(bs, us, ac, all, lg = []) {
+  const why = {}; lg.filter(x => x.action === 'disable').forEach(x => { why[x.user_id] = x.reason; });
   const nick = Object.fromEntries(us.map(u => [u.id, u])), bn = Object.fromEntries(bs.map(b => [b.id, b.name])), n = v => v ? 1 : 0;
   const key = (b, u) => b + '|' + u, have = Object.fromEntries(ac.map(a => [key(a.board_id, a.user_id), a]));
   if (!all) {
     const rows = ac.filter(a => nick[a.user_id]).map(a => ({ board: bn[a.board_id], user_code: nick[a.user_id].user_code, nickname: nick[a.user_id].nickname, view: n(a.can_view), reply: n(a.can_reply), post: n(a.can_post) }));
-    us.filter(u => u.msg_enabled === false).forEach(u => rows.push({ board: '私訊', user_code: u.user_code, nickname: u.nickname, view: 0, reply: '', post: '' }));
+    us.filter(u => u.msg_enabled === false).forEach(u => rows.push({ board: '私訊', user_code: u.user_code, nickname: u.nickname, view: 0, reply: '', post: '', reason: why[u.id] || '' }));
     return rows;
   }
   const out = [];
   for (const b of bs) for (const u of us) { if (u.role !== 'user') continue; const a = have[key(b.id, u.id)]; out.push({ board: b.name, user_code: u.user_code, nickname: u.nickname, view: a ? n(a.can_view) : 1, reply: a ? n(a.can_reply) : 1, post: a ? n(a.can_post) : 0 }); }
-  for (const u of us) if (u.role === 'user') out.push({ board: '私訊', user_code: u.user_code, nickname: u.nickname, view: u.msg_enabled === false ? 0 : 1, reply: '', post: '' });
+  for (const u of us) if (u.role === 'user') out.push({ board: '私訊', user_code: u.user_code, nickname: u.nickname, view: u.msg_enabled === false ? 0 : 1, reply: '', post: '', reason: u.msg_enabled === false ? (why[u.id] || '') : '' });
   return out;
 }
 async function loadAccess() {
   const [bs, us, ac] = await Promise.all([fetchAll('boards', 'id'), fetchAll('profiles', 'user_code'), fetchAll('board_access', 'board_id,user_id')]);
-  return accessRows(bs, us, ac, $('#ac_all').value === '1');
+  const lg = isSuper() ? await fetchAll('msg_block_log', 'id') : [];
+  return accessRows(bs, us, ac, $('#ac_all').value === '1', lg);
 }
 async function exportAccess() {
   try {
@@ -741,7 +747,7 @@ async function importAccess() {
   const yes = ['1', 'y', 'yes', 'true', '是', '可'], no = ['0', 'n', 'no', 'false', '否', '不可'];
   const bv = v => { v = (v ?? '').trim().toLowerCase(); return yes.includes(v) ? true : no.includes(v) ? false : null; };
   const tx = v => (v ?? '').trim().replace(/^'(?=[=+\-@])/, '');
-  const data = rows.slice(1).map(r => ({ board: tx(r[col('board')]), user_code: tx(r[col('user_code')]), view: bv(r[col('view')]), reply: bv(r[col('reply')]), post: bv(r[col('post')]) }));
+  const data = rows.slice(1).map(r => ({ board: tx(r[col('board')]), user_code: tx(r[col('user_code')]), view: bv(r[col('view')]), reply: bv(r[col('reply')]), post: bv(r[col('post')]), reason: tx(r[col('reason')]) }));
   const rep = $('#ac_mode').value === 'replace';
   if (rep && !confirm('覆蓋模式：檔案中出現的每個討論區，其權限設定都會以這份檔案為準（沒出現在檔案裡的人會回復預設）。確定嗎？')) return;
   const { data: res, error } = await sb.rpc('admin_set_access', { p_rows: data, p_replace: rep });
@@ -761,6 +767,10 @@ async function exportXlsx() {
       '公告': [['id', 'title', 'content', 'author_name', 'created_at', 'updated_at'], po],
       '討論區權限': [ACOLS, acc],
       '智慧點': [['rater_code', 'rater_name', 'target_code', 'target_name', 'points', 'ratings'], wp.data || []]};
+    if (isSuper()) {
+      const ml = await fetchAll('msg_block_log', 'id');
+      defs['私訊停用紀錄'] = [['at', 'action', 'user_code', 'user_nick', 'reason', 'actor_code'], ml.map(x => ({ ...x, action: x.action === 'disable' ? '停用' : '恢復' }))];
+    }
     const wb = XLSX.utils.book_new();
     for (const [name, [cols, rows]] of Object.entries(defs)) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cols, ...rows.map(r => cols.map(c => r[c] ?? ''))]), name);
     XLSX.writeFile(wb, `site-data-${stamp()}.xlsx`);
@@ -859,6 +869,17 @@ async function home() {
   A.forEach(x => box.append(card(x, 'announcement', x.content)));
   T.forEach(x => box.append(card(x, 'thread', x.body)));
   if (!A.length && !T.length) box.innerHTML = '<div class="card mut">目前沒有首頁內容。</div>';
+}
+const lunchEligible = () => me && (isAdmin() || /^U107(0[1-9]|[12][0-9]|3[0-4])$/.test(me.user_code));
+let curApp = null;
+function appUnmount() { if (curApp) { curApp.unmount(); curApp = null; } }
+const appApi = { sb, fail, esc, dl };
+function lunchPage() {
+  appUnmount();
+  const A = window.Apps && window.Apps.lunch;
+  if (!lunchEligible() || !A) return boards();
+  $('#app').innerHTML = '<div class="card"><a href="#boards">← 全部討論區</a><h2 style="margin-top:10px">🍱 訂便當</h2><div id="lmount"></div></div>';
+  curApp = A; A.mount($('#lmount'), appApi);
 }
 async function createUser() {
   if (!pwOk($('#n_pw').value)) return fail(PW_MSG);
