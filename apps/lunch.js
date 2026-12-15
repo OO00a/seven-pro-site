@@ -26,6 +26,7 @@ window.Apps = window.Apps || {};
   function tick() {
     if (!root || !S) return;
     root.querySelectorAll('.l-stat').forEach(e => { e.textContent = statusText(); e.style.color = S.locked ? '#d32f2f' : ''; });
+    if (S.deputy_until && Date.now() >= Date.parse(S.deputy_until) && !reloading) { reloading = true; reload().then(() => { reloading = false; }); return; }
     const d = dlSecs();
     if (!S.locked && d != null && d - nowSecs() <= 0 && !reloading) { reloading = true; reload().then(() => { reloading = false; }); }
   }
@@ -47,7 +48,8 @@ window.Apps = window.Apps || {};
   // ---------- 畫面 ----------
   const CSS = '<style>.l-wrap button:disabled,.l-wrap input:disabled,.l-wrap textarea:disabled{opacity:.45;cursor:not-allowed}</style>';
   const menuBox = () => `<pre style="white-space:pre-wrap;word-break:break-word;margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow:auto;font:inherit">${E(S.menu) || '今日尚未上傳菜單'}</pre>`;
-  const head = () => `<div class="mut">${S.day}　${E(sc(S.me))}${S.manage ? '（負責人）' : S.admin ? '（管理員：僅供檢視）' : ''}　負責人：${E(sc(S.owner))}</div>
+  const head = () => `<div class="mut">${S.day}　${E(sc(S.me))}${S.is_deputy ? '（代理人）' : S.manage ? '（負責人）' : S.admin ? '（管理員：僅供檢視）' : ''}　負責人：${E(sc(S.owner))}${S.deputy ? `　代理人：${E(sc(S.deputy))}（至 ${tmStr(S.deputy_until)}）` : ''}</div>
+    ${S.is_deputy ? '<div style="margin:0 0 10px;padding:8px;border:1px solid var(--line);border-radius:8px">你目前是代理人，權限與負責人相同，到 ' + tmStr(S.deputy_until) + ' 為止。</div>' : ''}
     <div class="l-stat" style="font-weight:700;margin:4px 0 10px"></div>
     ${isToday() ? '' : `<div style="margin:0 0 10px;color:#d32f2f">目前顯示的是 ${S.day} 的訂單，負責人尚未開新的一天。</div>`}`;
   const vbtn = (label, on, onclick, dis) => `<button class="${on ? 'p' : 's'}" style="display:block;width:100%;margin:6px 0;padding:12px;text-align:left" ${dis ? 'disabled' : ''} onclick="${onclick}">${label}</button>`;
@@ -111,6 +113,11 @@ window.Apps = window.Apps || {};
     const ro = !S.manage;
     return `${fromLink && S.manage ? '<div style="border:2px solid #d32f2f;border-radius:8px;padding:10px;margin-bottom:10px">要開始新的一天嗎？按下面的「開新的一天」會清空舊訂單（菜單會保留）。</div>' : ''}
       <button class="${fromLink && S.manage ? 'p' : 's'}" style="${fromLink && S.manage ? 'margin:0;background:#d32f2f' : ''}" ${ro ? 'disabled' : ''} onclick="LUNCH.newDay()">開新的一天（清空舊訂單）</button>
+      <div style="margin:12px 0"><b>代理人</b><span class="mut">（只到今天 14:00；代理期間權限與負責人相同。負責人指定代理人後仍保有權限；代理人若再指定他人，等於把權限移交，他自己會立即失去所有權限）</span>
+        <div style="margin:6px 0">${S.deputy ? `目前代理人：${E(sc(S.deputy))}${(() => { const r = S.roster.find(x => x.code === S.deputy); return r && r.nick ? ' ' + E(lastCh(r.nick)) : ''; })()}（至 ${tmStr(S.deputy_until)} 止）` : '<span class="mut">目前沒有代理人</span>'}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><input id="l-dep" style="width:100px" placeholder="例如 12" ${ro ? 'disabled' : ''}>
+          <button class="p" style="margin:0" ${ro ? 'disabled' : ''} onclick="LUNCH.deputy()">指定代理人</button>
+          <button class="s" ${ro || !S.deputy ? 'disabled' : ''} onclick="LUNCH.noDeputy()">取消代理</button></div></div>
       ${S.admin ? `<div style="margin:12px 0"><b>負責人</b>（只有管理員可以更改，須為 01～34 號）<div style="display:flex;gap:6px;margin-top:6px">
         <input id="l-owner" value="${E(sc(S.owner))}" style="width:100px" placeholder="例如 11"><button class="p" style="margin:0" onclick="LUNCH.owner()">儲存負責人</button></div></div>` : ''}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><b>訂購單文字${S.locked ? '' : '（尚未結算，為目前預覽）'}</b>
@@ -184,6 +191,16 @@ window.Apps = window.Apps || {};
       if (/^\d{2}$/.test(v)) v = 'U107' + v;
       act('lunch_set_owner', { p_code: v });
     },
+    deputy: () => {
+      let v = document.getElementById('l-dep').value.trim().toUpperCase();
+      if (/^\d{2}$/.test(v)) v = 'U107' + v;
+      if (!/^U107(0[1-9]|[12][0-9]|3[0-4])$/.test(v)) return api.fail('請輸入 01～34 的兩碼編號，例如 12');
+      const msg = S.is_deputy ? `你將把代理權移交給 ${sc(v)}，你自己會立即失去所有權限，確定嗎？`
+        : S.deputy && S.deputy !== v ? `將以 ${sc(v)} 取代目前的代理人 ${sc(S.deputy)}（只到今天 14:00），確定嗎？`
+        : `指定 ${sc(v)} 為代理人（只到今天 14:00，期間權限與你相同），確定嗎？`;
+      if (confirm(msg)) act('lunch_set_deputy', { p_code: v });
+    },
+    noDeputy: () => { if (confirm(S.is_deputy ? '結束代理後你將失去所有權限，確定嗎？' : '確定取消代理人嗎？')) act('lunch_set_deputy', { p_code: '' }); },
     report: () => { scene = 'report'; render(); },
     back: () => { scene = 'main'; render(); },
     copy: async () => { try { await navigator.clipboard.writeText(reportText()); alert('已複製到剪貼簿'); } catch (e) { api.fail('複製失敗，請改用「下載 TXT」'); } },
