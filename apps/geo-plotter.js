@@ -3,11 +3,11 @@
  * 用法：
  *   <script src="geo-plotter.js"></script>
  *   <div id="plot"></div>
- *   <script>  const app = GeoPlotter.mount('#plot', { height: 520 });  app.execute('y=x^2'); </script>
+ *   <script>  const app = GeoPlotter.mount('#plot', { height: 520 });  app.execute('y=x^2-4'); </script>
  *
  * 支援的輸入（與 GeoGebra 相同寫法）：
  *   函數        f(x)=x^2-4      y=sin(x)      x^3-2x        （可用 sqrt abs ln log exp sin cos tan …）
- *   方程式      x^2+y^2=4      (x-1)^2/9+(y+2)^2/4=1      y^2=4x      x=3      2x+3y=6
+ *   方程式      x^2+y^2=16      (x-1)^2/9+(y+2)^2/4=1      y^2=4x      x=3      2x+3y=6
  *   點          A=(1,2)         (3,-1)
  *   數值/滑桿   a=2   （之後可寫 y=a*x，並用清單中的滑桿調整）
  *   指令        Segment(A,B)  Line(A,B)  Ray(A,B)  Circle((0,0),3)  Circle(A,B)  Circle(A,B,C)
@@ -20,7 +20,7 @@
  * v3.2：預設 256×256、文字 16px；設定區／檔案區可收攏；右側清單點擊即可編輯定義；
  *       平移、縮放、排列都可復原重做；改用鍵盤 + / − 縮放（取消滾輪縮放）。
  * 公開 API： mount(target, opts) -> { execute, clear, remove, resetView, objects, addSystem, setActive(i), systemCount,
- *            setCfg(part), serialize(), load(json), executeLatex(latex), latex()（目前坐標系各式子的 LaTeX）, exportPNG(all=true), importFile(file), saveToFolder(), undo, redo, destroy }
+ *            setCfg(part), serialize(), load(json), exportPNG(all=true), importFile(file), saveToFolder(), undo, redo, destroy }
  */
 (function (global) {
   'use strict';
@@ -297,7 +297,7 @@
 .gp-tools input[type=number]{width:62px;padding:3px 4px;border:1px solid #90a4ae;border-radius:5px}
 .gp-sec{display:flex;gap:6px;padding:4px 8px;align-items:center;background:#e3e8eb;border-top:1px solid #dde3e7;font-size:12px;color:#546e7a}
 .gp-fold{border:none;background:none;font-size:13px;font-weight:600;color:#37474f;cursor:pointer;padding:2px 6px}
-.gp-scale{font-size:12px;color:#546e7a}
+.gp-scale{font-size:12px;color:#546e7a;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .gp-edit{flex:1;min-width:0;padding:3px 5px;font-family:Consolas,monospace;font-size:14px;border:1px solid #1565c0;border-radius:4px}
 .gp-txt.editable{cursor:text}.gp-txt.editable:hover{background:#e3f2fd}
 .gp-name{width:120px;padding:3px 6px;border:1px solid #90a4ae;border-radius:5px}
@@ -310,15 +310,15 @@
 .gp-msg{padding:4px 10px;font-size:13px;min-height:20px;color:#2e7d32;background:#f5f7f8;border-top:1px solid #dde3e7}
 .gp-msg.err{color:#c62828}
 .gp-body{display:flex;flex-wrap:wrap}
-.gp-stagewrap{flex:1 1 256px;min-width:min(256px,100%);overflow:auto;padding:10px;background:#eef2f4;max-height:80vh}
+.gp-stagewrap{flex:1 1 420px;min-width:260px;overflow:auto;padding:10px;background:#eef2f4;max-height:80vh}
 .gp-stage{display:grid;gap:12px;align-items:start;width:max-content}
-.gp-panel{background:#fff;border:0;box-shadow:0 0 0 3px #cfd8dc;border-radius:6px;width:max-content}
-.gp-panel.active{box-shadow:0 0 0 3px #1565c0}
-.gp-phead{display:flex;gap:8px;align-items:center;padding:3px 8px;font-size:13px;background:#eceff1}
+.gp-panel{background:#fff;border:3px solid #cfd8dc;border-radius:6px;box-sizing:content-box}
+.gp-panel.active{border-color:#1565c0}
+.gp-phead{display:flex;gap:6px;align-items:center;padding:3px 8px;font-size:13px;background:#eceff1;min-width:0;overflow:hidden;white-space:nowrap;box-sizing:border-box}
 .gp-panel.active .gp-phead{background:#e3f2fd}
-.gp-title{flex:1}
-.gp-sync{display:inline-flex;gap:3px;align-items:center}
-.gp-pdel{border:none;background:none;font-size:18px;color:#78909c;cursor:pointer}
+.gp-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gp-sync{display:inline-flex;gap:3px;align-items:center;flex:none}
+.gp-pdel{flex:none;border:none;background:none;font-size:18px;color:#78909c;cursor:pointer}
 .gp-pwrap{position:relative}
 .gp-frame{position:absolute;left:0;top:0;border:1px solid #90a4ae;box-sizing:border-box;pointer-events:none;z-index:1}
 .gp-pwrap canvas{display:block;touch-action:none;cursor:grab}
@@ -326,7 +326,7 @@
 .gp-h{position:absolute;width:14px;height:14px;background:rgba(21,101,192,.55);border:1px solid #fff;z-index:2;touch-action:none}
 .gp-h.tl{left:0;top:0;cursor:nwse-resize}.gp-h.tr{right:0;top:0;cursor:nesw-resize}
 .gp-h.bl{left:0;cursor:nesw-resize}.gp-h.br{right:0;cursor:nwse-resize}
-.gp-list{flex:0 1 250px;max-height:80vh;overflow:auto;border-left:1px solid #cfd8dc;background:#fafafa}
+.gp-list{flex:0 0 ${DEF.w}px;max-height:80vh;overflow:auto;border-left:1px solid #cfd8dc;background:#fafafa}
 .gp-row{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid #eceff1;font-size:14px}
 .gp-dot{width:14px;height:14px;border-radius:50%;border:2px solid;cursor:pointer;flex:none}
 .gp-txt{flex:1;word-break:break-all;font-family:Consolas,monospace}
@@ -970,7 +970,6 @@
       return '';
     }
     sys.latexOf = formulaLatex;
-    sys.latexAll = () => objs.filter(o => o.visible).map(o => { try { return formulaLatex(o); } catch (e) { return ''; } }).filter(Boolean);
     // ---- 在清單中點擊編輯定義 ----
     function editString(o) {
       if (o.kind === 'number') return o.name + '=' + fmt(env.vars[o.name]);
@@ -1016,7 +1015,7 @@
       if (canvas.width !== Math.round(tw * dpr) || canvas.height !== Math.round(th * dpr)) {
         canvas.width = Math.round(tw * dpr); canvas.height = Math.round(th * dpr);
       }
-      canvas.style.width = tw + 'px'; canvas.style.height = th + 'px'; wrap.style.width = tw + 'px';
+      canvas.style.width = tw + 'px'; canvas.style.height = th + 'px'; wrap.style.width = tw + 'px'; el.style.width = tw + 'px'; // 外框寬＝繪圖區寬，標題太長時用省略號，×保留
       hBL.style.top = hBR.style.top = (cfg.h - 14) + 'px'; frameEl.style.width = cfg.w + 'px'; frameEl.style.height = cfg.h + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, tw, th);
@@ -1200,7 +1199,7 @@
     root.classList.add('gp-root');
     root.innerHTML = `
 <div class="gp-bar">
-  <input class="gp-input" placeholder="輸入列（作用於激活的坐標系）：y=x^2　x^2+y^2=4　A=(1,2)　（也可直接貼上 LaTeX）" autocomplete="off" spellcheck="false">
+  <input class="gp-input" placeholder="輸入列（作用於激活的坐標系）：y=x^2-4　x^2+y^2=16　A=(1,2)" autocomplete="off" spellcheck="false">
   <button class="gp-btn primary" data-a="go">繪製</button>
   <button class="gp-btn" data-a="undo" title="Ctrl+Z">↶ 復原</button><button class="gp-btn" data-a="redo" title="Ctrl+Y">↷ 重做</button>
   <select class="gp-sel"><option value="">範例…</option></select>
@@ -1225,7 +1224,7 @@
 <div class="gp-msg"></div>
 <div class="gp-body"><div class="gp-stagewrap"><div class="gp-stage"></div></div><div class="gp-list"></div></div>`;
     const $ = s => root.querySelector(s);
-    const input = $('.gp-input'), msgEl = $('.gp-msg'), listEl = $('.gp-list'), stage = $('.gp-stage'), stageWrap = $('.gp-stagewrap'), tools = $('.gp-tools'), sel = $('.gp-sel');
+    const input = $('.gp-input'), msgEl = $('.gp-msg'), listEl = $('.gp-list'), stage = $('.gp-stage'), tools = $('.gp-tools'), sel = $('.gp-sel');
     (opts.examples || EXAMPLES).forEach(e => { const o = document.createElement('option'); o.value = o.textContent = e; sel.appendChild(o); });
     if (opts.showList === false) listEl.style.display = 'none';
 
@@ -1253,7 +1252,6 @@
     function retitle() { systems.forEach((s, i) => s.setTitle('座標系 ' + (i + 1) + (s === active ? '（激活）' : ''))); addBtn.disabled = systems.length >= MAX_SYS; }
     function syncToolbar() {
       if (!active) return;
-      stageWrap.style.flexBasis = active.cfg.w + 'px'; stageWrap.style.minWidth = 'min(' + active.cfg.w + 'px,100%)';   // 編輯框寬 = 寬(px)
       tools.querySelectorAll('[data-k]').forEach(i => { const v = active.cfg[i.dataset.k]; if (i.type === 'checkbox') i.checked = !!v; else i.value = v; });
     }
     function setActive(s) {
@@ -1428,9 +1426,8 @@
 
     const history = []; let hIdx = 0;
     const go = () => {
-      let v = input.value; if (!v.trim()) return;
+      const v = input.value; if (!v.trim()) return;
       history.push(v); hIdx = history.length;
-      if (/[\\$]/.test(v)) { try { v = fromLatex(v); } catch (e) { setMsg('⚠ ' + e.message, true); return; } }   // 貼上 LaTeX 也能畫
       if (active.execute(v)) input.value = '';
     };
     input.addEventListener('keydown', e => {
@@ -1467,8 +1464,6 @@
 
     return {
       execute: c => active.execute(c),
-      executeLatex: src => { try { return active.execute(fromLatex(src)); } catch (e) { setMsg('⚠ ' + e.message, true); return false; } },
-      latex: () => active.latexAll(),
       clear: () => active.clear(),
       remove: n => active.remove(n),
       resetView: () => active.resetView(),
@@ -1484,64 +1479,5 @@
     };
   }
 
-  /* ================= LaTeX → 輸入列寫法（與網站的 LaTeX 工具箱相容） =================
-     把 \frac{a}{b}、x^{2}、\sqrt[n]{x}、\left(…\right)、\sin x、\cdot 等轉成輸入列看得懂的寫法；
-     遇到不支援的指令（例如 \sum、\int、下標）會丟出「不支援」的錯誤，而不是畫出錯的圖。 */
-  const FL_FN = /^(sin|cos|tan|sec|csc|cot|sinh|cosh|tanh|ln|log|exp|arcsin|arccos|arctan)$/;
-  const FL_GR = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'theta', 'lambda', 'mu', 'rho', 'sigma', 'phi', 'omega'];
-  function fromLatex(src) {
-    const pre = String(src).replace(/\$/g, ' ').replace(/\\(?:left|right|displaystyle|quad|qquad)(?![A-Za-z])/g, ' ')
-      .replace(/\\[,;:! ]/g, ' ').replace(/\\[lr][Vv]ert/g, '|').trim();
-    function braces(t, i) {                         // t[i] === '{'
-      let d = 0;
-      for (let j = i; j < t.length; j++) { if (t[j] === '{') d++; else if (t[j] === '}' && --d === 0) return [t.slice(i + 1, j), j]; }
-      throw new Error('LaTeX 的大括號不成對');
-    }
-    function arg(t, i) {                            // 讀一個參數：{…} 或單一字元
-      while (t[i] === ' ') i++;
-      if (t[i] === '{') { const [c, j] = braces(t, i); return [conv(c), j + 1]; }
-      return [t[i] || '', i + 1];
-    }
-    function conv(t) {
-      let out = '', i = 0, absOpen = false;
-      while (i < t.length) {
-        const c = t[i];
-        if (c === '\\') {
-          const m = /^\\([A-Za-z]+)/.exec(t.slice(i));
-          if (!m) { i += 2; continue; }
-          const name = m[1]; i += m[0].length;
-          if (name === 'frac' || name === 'dfrac' || name === 'tfrac') { let a, b; [a, i] = arg(t, i); [b, i] = arg(t, i); out += '((' + a + ')/(' + b + '))'; }
-          else if (name === 'sqrt') {
-            let n = null; while (t[i] === ' ') i++;
-            if (t[i] === '[') { const j = t.indexOf(']', i); if (j < 0) throw new Error('\\sqrt[ ] 缺少 ]'); n = conv(t.slice(i + 1, j)); i = j + 1; }
-            let a; [a, i] = arg(t, i);
-            out += n ? '((' + a + ')^(1/(' + n + ')))' : 'sqrt(' + a + ')';
-          }
-          else if (name === 'cdot' || name === 'times') out += '*';
-          else if (name === 'div') out += '/';
-          else if (name === 'pi') out += 'pi';
-          else if (name === 'operatorname' || name === 'mathrm' || name === 'text') { let a; [a, i] = arg(t, i); out += a; }
-          else if (FL_FN.test(name)) {                // \sin x → sin(x)
-            const fn = { arcsin: 'asin', arccos: 'acos', arctan: 'atan' }[name] || name;
-            while (t[i] === ' ') i++;
-            if (t[i] === '(') out += fn;
-            else if (t[i] === '{') { let a; [a, i] = arg(t, i); out += fn + '(' + a + ')'; }
-            else { const mm = /^-?[A-Za-z0-9.]+/.exec(t.slice(i)); if (!mm) throw new Error('\\' + name + ' 後面缺少引數'); out += fn + '(' + mm[0] + ')'; i += mm[0].length; }
-          }
-          else if (FL_GR.includes(name)) out += name;
-          else throw new Error('不支援的 LaTeX 指令：\\' + name);
-        }
-        else if (c === '{') { const [c2, j] = braces(t, i); out += '(' + conv(c2) + ')'; i = j + 1; }
-        else if (c === '_') throw new Error('不支援下標（_）');
-        else if (c === '|') { out += absOpen ? ')' : 'abs('; absOpen = !absOpen; i++; }
-        else if (c === '&') i++;
-        else { out += c; i++; }
-      }
-      if (absOpen) throw new Error('絕對值符號 | 不成對');
-      return out;
-    }
-    return conv(pre).replace(/\s*([+\-*/^=(),<>])\s*/g, '$1').trim();      // 清掉轉換留下的多餘空白
-  }
-
-  global.GeoPlotter = { mount, version: '3.3.0', fromLatex, _compile: compile, _png: { add: pngAddText, read: pngReadText } };
+  global.GeoPlotter = { mount, version: '3.2.0', _compile: compile, _png: { add: pngAddText, read: pngReadText } };
 })(typeof window !== 'undefined' ? window : this);
