@@ -44,6 +44,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-s
 <script src="games/platformer.js"></script>
 <script src="games/pinball.js"></script>
 <script src="apps/lunch.js"></script>
+<script src="apps/geo-plotter.js"></script>
 <script src="apps/tatex_tool.js"></script>
 <script>
 // ===== 只需修改這兩行（Dashboard → Project Settings → API；用 anon / publishable key，不是 service_role）=====
@@ -80,6 +81,7 @@ function route() {
     : '<a href="#home">首頁</a><a href="#login">登入</a>';
   if (page !== 'game') gameUnmount();
   if (page !== 'lunch') appUnmount();
+  if (page !== 'plotter') plotterUnmount();
   if (me && me.msg_enabled !== false) badge();
   if (page === 'privacy') return privacy();
   if (me && page === 'ann') return ann();
@@ -89,6 +91,7 @@ function route() {
   if (me && page === 'new') return editor(arg);
   if (me && page === 'game') return gameRoom(arg);
   if (me && page === 'lunch') return lunchPage(arg);
+  if (me && page === 'plotter') return plotterPage();
   if (me && page === 'msg') return msgPage();
   if (page === 'admin' && isAdmin()) return admin();
   if (page === 'me' && me) return profile();
@@ -470,7 +473,7 @@ async function board(code, tab) {
   if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', id).eq('user_id', me.id); acc = (data || [])[0] || null; }
   if (acc && !acc.can_view) return boards();
   const canPost = isAdmin() || !!(acc && acc.can_post);
-  $('#app').innerHTML = `<div class="card">${b.name === '午餐' && lunchEligible() ? `<button class="s" style="float:right" onclick="location.hash='#lunch'">🍱 訂便當</button>` : ''}<h2>${esc(b.name)}</h2>
+  $('#app').innerHTML = `<div class="card">${b.name === '午餐' && lunchEligible() ? `<button class="s" style="float:right" onclick="location.hash='#lunch'">🍱 訂便當</button>` : ''}${b.name === '數學研究室' ? `<button class="s" style="float:right" title="數學繪圖" onclick="location.hash='#plotter'">📐 繪圖</button>` : ''}<h2>${esc(b.name)}</h2>
     <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','all')">全部文章</button>
     <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','digest')">🏆 精華區</button>
     ${canPost ? `<button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${code}'">發表文章</button>` : '<span class="mut" style="margin-left:12px">僅發言人可發文，其他人可回覆</span>'}
@@ -778,6 +781,27 @@ function lunchPage(arg) {
   if (!lunchEligible() || !A) return boards();
   $('#app').innerHTML = '<div class="card"><a href="#boards">← 全部討論區</a><h2 style="margin-top:10px">🍱 訂便當</h2><div id="lmount"></div></div>';
   curApp = A; A.mount($('#lmount'), appApi, { tab: arg === 'new' ? 'settings' : null });
+}
+let curPlotter = null;
+function plotterUnmount() { if (curPlotter) { try { curPlotter.destroy(); } catch (e) {} curPlotter = null; } }
+// 工具箱「▶ 繪製」的相容模式入口：把 LaTeX 轉成函數畫到目前激活的坐標系
+window.gpApplyLatex = src => { if (curPlotter) curPlotter.executeLatex(src); };
+async function plotterPage() {
+  plotterUnmount();
+  // 只有能瀏覽「數學研究室」的人（管理員，或被超級管理員開放的人）進得來；其他人看起來就像沒有這個頁面
+  const { data: bd } = await sb.from('boards').select('code').eq('name', '數學研究室').maybeSingle();
+  if (!bd || !window.GeoPlotter) return boards();
+  $('#app').innerHTML = `<div class="card"><a href="#b/${bd.code}">← 返回數學研究室</a><h2 style="margin-top:10px">📐 數學繪圖</h2>
+    <p class="mut" style="margin:0 0 8px">GeoGebra 風格的函數繪圖。可以直接在輸入列貼上 LaTeX（例如 y=\\frac{x^{2}}{4}），或用下方的 LaTeX 工具箱輸入再按「繪製」。內容只在你的瀏覽器裡，不會上傳到網站。</p>
+    <div id="plotApp"></div>
+    <div id="lxhost" style="margin-top:12px">${lxBox('', { apply: 'gpApplyLatex', label: '▶ 繪製到激活的坐標系' })}</div>
+    <div style="margin-top:12px"><button class="s" id="copyLx" type="button">複製目前坐標系的算式（$…$，可貼進文章）</button></div></div>`;
+  curPlotter = GeoPlotter.mount('#plotApp');          // 不帶 initial：座標系 1 是空白的
+  $('#copyLx').onclick = async () => {
+    const text = curPlotter.latex().map(x => '$' + x + '$').join('\n');
+    if (!text) return alert('目前的坐標系沒有算式');
+    try { await navigator.clipboard.writeText(text); alert('已複製，可以貼到文章或回覆中（網站會自動排版成公式）'); } catch (e) { prompt('請自行複製：', text); }
+  };
 }
 async function createUser() {
   if (!pwOk($('#n_pw').value)) return fail(PW_MSG);
