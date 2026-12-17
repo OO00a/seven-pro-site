@@ -1,6 +1,7 @@
 /* LaTeX 工具箱（快捷鍵仿 Equation Editor 3.0）。由 index.html 抽出，行為不變。
    使用方式：index.html 在主程式之前載入本檔；發文／回覆／私訊／公告的編輯框用 ${lxBox('文字框id')} 放出「🧰 LaTeX 工具箱」按鈕與面板。
    依賴（由 index.html 提供）：$（document.querySelector 的簡寫）、KOPT（KaTeX 設定）；以及 CDN 載入的 katex。
+   相容模式：lxBox(目標框id, { apply, label }) 會把「插入 $…$」按鈕換成「套用」按鈕，交給 window[apply](latex) 處理（數學繪圖使用）。
    注意：本檔的函式維持全域名稱（lxToggle、lxKey…），因為工具箱的 HTML 用 onclick / onkeydown 直接呼叫它們。 */
 // ===== LaTeX 工具箱（快捷鍵仿 Equation Editor 3.0；▢ 是待填空格，Tab 跳下一格）=====
 const GN = 'alpha beta chi delta epsilon phi gamma eta iota varphi kappa lambda mu nu omicron pi theta rho sigma tau upsilon varpi omega xi psi zeta'.split(' ');
@@ -31,13 +32,15 @@ const LXC = [
   ['希臘大寫', [...ABC].map((c, i) => [greek(i, 1), 'Ctrl+Shift+G, ' + c])],
   ['說明', null]];
 let lxPre = null, lxUp = false;
-const lxBox = ta => `<div style="margin-top:10px"><button class="s" type="button" onclick="lxToggle()">🧰 LaTeX 工具箱</button></div>
+const lxBox = (ta, o) => `<div style="margin-top:10px"><button class="s" type="button" onclick="lxToggle()">🧰 LaTeX 工具箱</button></div>
   <div id="lxbox" data-ta="${ta}" style="display:none;margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px">
     <div id="lxtabs" style="display:flex;flex-wrap:wrap;gap:4px"></div>
     <div id="lxpanel" style="display:flex;flex-wrap:wrap;gap:4px;margin:8px 0;max-height:160px;overflow:auto"></div>
     <textarea id="lx" rows="3" onkeydown="lxKey(event)" oninput="lxPrev()" placeholder="在此輸入 LaTeX。Ctrl+F 分數、Ctrl+R 根號⋯（完整快捷鍵見「說明」分頁）"></textarea>
     <div id="lxs" class="mut"></div><div id="lxprev" style="min-height:48px;padding:6px;overflow-x:auto"></div>
-    <button class="p" type="button" onclick="lxOut('$')">插入行內 $…$</button> <button class="s" type="button" onclick="lxOut('$$')">插入區塊 $$…$$</button></div>`;
+    ${o && o.apply
+      ? `<button class="p" type="button" onclick="lxApply('${o.apply}')">${o.label || '▶ 套用'}</button>`
+      : `<button class="p" type="button" onclick="lxOut('$')">插入行內 $…$</button> <button class="s" type="button" onclick="lxOut('$$')">插入區塊 $$…$$</button>`}</div>`;
 function lxToggle() {
   const b = $('#lxbox'); b.style.display = b.style.display === 'none' ? '' : 'none';
   if (!$('#lxtabs').children.length) {
@@ -110,4 +113,10 @@ function lxOut(d) {
   const src = $('#lx').value.replace(/▢/g, '').trim(); if (!src) return;
   const t = $('#' + $('#lxbox').dataset.ta), s = t.selectionStart;
   t.setRangeText(d === '$$' ? '\n$$\n' + src + '\n$$\n' : '$' + src + '$', s, t.selectionEnd, 'end'); t.focus();
+}
+// 「套用」模式（相容模式）：把工具箱裡的 LaTeX 交給指定的全域函式處理，例如數學繪圖把它轉成函數並畫出來。
+// 用法：lxBox('', { apply: 'gpApplyLatex', label: '▶ 繪製到激活的坐標系' })；window.gpApplyLatex = src => …
+function lxApply(fn) {
+  const src = $('#lx').value.replace(/▢/g, '').trim(); if (!src) return;
+  const f = window[fn]; if (typeof f === 'function') f(src);
 }
