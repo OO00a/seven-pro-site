@@ -1,0 +1,10 @@
+{
+  "name": "warcraft-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Warcraft 多人連線遊戲伺服器（整合網站帳號、代幣與戰績）",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "@supabase/supabase-js": "^2.45.4", "ws": "^8.18.0" }
+}
