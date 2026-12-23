@@ -43,12 +43,16 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-s
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="games/platformer.js"></script>
 <script src="games/pinball.js"></script>
+<script src="games/warcraft.js"></script>
 <script src="apps/lunch.js"></script>
+<script src="apps/geo-plotter.js"></script>
 <script src="apps/tatex_tool.js"></script>
 <script>
 // ===== 只需修改這兩行（Dashboard → Project Settings → API；用 anon / publishable key，不是 service_role）=====
 const SUPABASE_URL = 'https://jqrrnntxmesbdfbnvedw.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_zlj48acl8msonDOVpiBpnA_Mb6JIClj';
+// Warcraft 遊戲伺服器的網址（要自己另外架設，見 warcraft-server 資料夾）。網站是 https，所以要用 wss://，例如 'wss://你的伺服器.onrender.com'。留空 = 遊戲顯示「尚未設定」。
+const WC_SERVER =wss://seven-pro-site-4641d.containers.snapdeploy.app '';
 // ===================================================================================================
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
@@ -80,6 +84,7 @@ function route() {
     : '<a href="#home">首頁</a><a href="#login">登入</a>';
   if (page !== 'game') gameUnmount();
   if (page !== 'lunch') appUnmount();
+  if (page !== 'plotter') plotterUnmount();
   if (me && me.msg_enabled !== false) badge();
   if (page === 'privacy') return privacy();
   if (me && page === 'ann') return ann();
@@ -89,6 +94,7 @@ function route() {
   if (me && page === 'new') return editor(arg);
   if (me && page === 'game') return gameRoom(arg);
   if (me && page === 'lunch') return lunchPage(arg);
+  if (me && page === 'plotter') return plotterPage();
   if (me && page === 'msg') return msgPage();
   if (page === 'admin' && isAdmin()) return admin();
   if (page === 'me' && me) return profile();
@@ -162,8 +168,9 @@ async function profile() {
     sb.from('user_permissions').select('*').eq('user_id', me.id)]);
   me = p;
   const { data: pts } = await sb.rpc('my_points_received');
+  const { data: wc } = await sb.from('wc_stats').select('*').eq('user_id', me.id).maybeSingle();
   const lv = Object.fromEntries((perms || []).map(x => [x.field, x.level]));
-  let h = `<div class="card"><h2>我的資料</h2><label>使用者編號</label><input value="${esc(p.user_code)}" disabled><label title="${WP_TIP}" style="cursor:help">智慧點 ⓘ</label><input value="${pts > 0 ? '+' : ''}${pts ?? 0}" disabled title="${WP_TIP}"><label>代幣 ${COIN}</label><input value="${p.coins ?? 0}" disabled>`;
+  let h = `<div class="card"><h2>我的資料</h2><label>使用者編號</label><input value="${esc(p.user_code)}" disabled><label title="${WP_TIP}" style="cursor:help">智慧點 ⓘ</label><input value="${pts > 0 ? '+' : ''}${pts ?? 0}" disabled title="${WP_TIP}"><label>代幣 ${COIN}</label><input value="${p.coins ?? 0}" disabled><label>Warcraft 勝場 / 場次</label><input value="${wc ? wc.wins : 0} / ${wc ? wc.games : 0}" disabled><label>Warcraft 總擊毀</label><input value="${wc ? wc.kills : 0}" disabled>`;
   for (const [k, name] of Object.entries(FIELDS)) {
     if ((lv[k] || 'none') === 'none') continue;
     h += `<label>${name}</label><input data-f="${k}" value="${esc(p[k])}" ${lv[k] === 'write' ? '' : 'disabled'}>`;
@@ -328,7 +335,7 @@ function gameUnmount() { if (curGame) { curGame.unmount(); curGame = null; } }
 const COIN = '<span class="coin">$</span>';
 const coinText = () => `${COIN} 代幣：${me.coins ?? 0}`;
 const gameApi = {
-  sb, fail, esc, COIN, me: () => me,
+  sb, fail, esc, COIN, wcServer: WC_SERVER, me: () => me,
   setCoins(n) { me.coins = n; const b = $('#coinbox'); if (b) b.innerHTML = coinText(); },
   async insertCoin(game) {
     const { data, error } = await sb.rpc('insert_coin', { p_game: game });
@@ -345,6 +352,7 @@ async function gameRoom(name) {
       <p class="mut">代幣取得方式：張貼文章 +3 枚、回覆他人的文章 +1 枚（不會因為刪文或智慧點而收回）；彈珠台滿排另有 5 枚獎勵。每個遊戲投 1 枚代幣才能玩。</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${Object.entries(GM).map(([k, v]) =>
         `<a href="#game/${k}" style="display:block;padding:16px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:var(--ink)"><div style="font-size:2rem">${v.icon}</div><b>${esc(v.name)}</b><div class="mut">${esc(v.desc)}</div></a>`).join('') || '<span class="mut">找不到遊戲檔案，請確認 games 資料夾（platformer.js、pinball.js）已和 index.html 一起上傳。</span>'}</div></div>`;
+    loadWcBoard();
     return;
   }
   $('#app').innerHTML = `<div class="card"><a href="#game">← 遊戲室</a>　<span id="coinbox">${coinText()}</span><h2 style="margin-top:10px">${esc(g.name)}</h2><div id="gmount"></div></div>`;
@@ -429,6 +437,7 @@ function privacy() {
     <p><b>訂便當：</b>只有名單內的使用者與管理員可以使用。結算前，一般使用者只看得到自己的訂單；負責人與管理員看得到全部；結算後，名單內的人都看得到訂購單。</p>
     <p><b>首頁公開內容：</b>管理員可以把公告或文章置於首頁，未登入的訪客也看得到。置於首頁的內容不顯示作者，系統會自動以 * 遮蔽偵測到的個人資訊（電子郵件、電話、身分證字號、使用者編號等），但無法保證完全偵測。</p>
     <p><b>私訊功能的停用：</b>超級管理員可因違規（例如騷擾他人）停用某位使用者的私訊功能。停用期間，該使用者無法開啟自己的私訊；私訊內容不會因此被管理員看到。每次停用或恢復，系統都會記錄對象、時間、操作的超級管理員與原因，只有超級管理員查得到。</p>
+    <p><b>Warcraft 戰績：</b>只記錄累計勝場數、總遊戲場次與總擊毀數（不分單位）。擊毀排行榜會對所有成員公開前 10 名的暱稱、勝場數與勝率。遊戲連線時，你的登入憑證會傳到遊戲伺服器用來確認身分與扣除代幣，不會儲存。</p>
     <p><b>代幣與使用限制：</b>張貼文章、回覆他人的文章可獲得代幣，用於遊戲室，不因刪文或智慧點而收回。為避免洗版，一般使用者每小時最多張貼 1 篇文章、回覆 2 次、寄出 1 封私訊（管理員不受限）。系統通知由管理員寄出，收件人看到的寄件人為「系統通知」。</p>
     <p><b>智慧點：</b>討論區每篇文章與回覆的總智慧點，所有能瀏覽的人都看得到；你個人給了誰多少，只有你自己看得到。你在「我的資料」可以看到別人給你的總和。管理員可以匯出「誰給了誰多少智慧點」的彙總資料（不含針對哪一則內容），管理員無法修改任何人的智慧點。私訊與公告沒有智慧點。</p></div>`;
 }
@@ -470,7 +479,7 @@ async function board(code, tab) {
   if (!isAdmin()) { const { data } = await sb.from('board_access').select('*').eq('board_id', id).eq('user_id', me.id); acc = (data || [])[0] || null; }
   if (acc && !acc.can_view) return boards();
   const canPost = isAdmin() || !!(acc && acc.can_post);
-  $('#app').innerHTML = `<div class="card">${b.name === '午餐' && lunchEligible() ? `<button class="s" style="float:right" onclick="location.hash='#lunch'">🍱 訂便當</button>` : ''}<h2>${esc(b.name)}</h2>
+  $('#app').innerHTML = `<div class="card">${b.name === '午餐' && lunchEligible() ? `<button class="s" style="float:right" onclick="location.hash='#lunch'">🍱 訂便當</button>` : ''}${b.name === '數學研究室' ? `<button class="s" style="float:right" title="數學繪圖" onclick="location.hash='#plotter'">📐 繪圖</button>` : ''}<h2>${esc(b.name)}</h2>
     <button class="${bTab === 'all' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','all')">全部文章</button>
     <button class="${bTab === 'digest' ? 'p' : 's'}" style="margin:0" onclick="board('${code}','digest')">🏆 精華區</button>
     ${canPost ? `<button class="p" style="margin:0 0 0 12px" onclick="location.hash='#new/${code}'">發表文章</button>` : '<span class="mut" style="margin-left:12px">僅發言人可發文，其他人可回覆</span>'}
@@ -778,6 +787,37 @@ function lunchPage(arg) {
   if (!lunchEligible() || !A) return boards();
   $('#app').innerHTML = '<div class="card"><a href="#boards">← 全部討論區</a><h2 style="margin-top:10px">🍱 訂便當</h2><div id="lmount"></div></div>';
   curApp = A; A.mount($('#lmount'), appApi, { tab: arg === 'new' ? 'settings' : null });
+}
+let curPlotter = null;
+function plotterUnmount() { if (curPlotter) { try { curPlotter.destroy(); } catch (e) {} curPlotter = null; } }
+// 工具箱「▶ 繪製」的相容模式入口：把 LaTeX 轉成函數畫到目前激活的坐標系
+window.gpApplyLatex = src => { if (curPlotter) curPlotter.executeLatex(src); };
+async function plotterPage() {
+  plotterUnmount();
+  // 只有能瀏覽「數學研究室」的人（管理員，或被超級管理員開放的人）進得來；其他人看起來就像沒有這個頁面
+  const { data: bd } = await sb.from('boards').select('code').eq('name', '數學研究室').maybeSingle();
+  if (!bd || !window.GeoPlotter) return boards();
+  $('#app').innerHTML = `<div class="card"><a href="#b/${bd.code}">← 返回數學研究室</a><h2 style="margin-top:10px">📐 數學繪圖</h2>
+    <p class="mut" style="margin:0 0 8px">GeoGebra 風格的函數繪圖。可以直接在輸入列貼上 LaTeX（例如 y=\\frac{x^{2}}{4}），或用下方的 LaTeX 工具箱輸入再按「繪製」。內容只在你的瀏覽器裡，不會上傳到網站。</p>
+    <div id="plotApp"></div>
+    <div id="lxhost" style="margin-top:12px">${lxBox('', { apply: 'gpApplyLatex', label: '▶ 繪製到激活的坐標系' })}</div>
+    <div style="margin-top:12px"><button class="s" id="copyLx" type="button">複製目前坐標系的算式（$…$，可貼進文章）</button></div></div>`;
+  curPlotter = GeoPlotter.mount('#plotApp');          // 不帶 initial：座標系 1 是空白的
+  $('#copyLx').onclick = async () => {
+    const text = curPlotter.latex().map(x => '$' + x + '$').join('\n');
+    if (!text) return alert('目前的坐標系沒有算式');
+    try { await navigator.clipboard.writeText(text); alert('已複製，可以貼到文章或回覆中（網站會自動排版成公式）'); } catch (e) { prompt('請自行複製：', text); }
+  };
+}
+// Warcraft 擊毀數排行榜（前 10 名；沒有人就不顯示，不足 10 人只列有紀錄的人）
+async function loadWcBoard() {
+  const { data } = await sb.rpc('wc_leaderboard');
+  if (!data || !data.length || !$('#app')) return;
+  const d = document.createElement('div'); d.className = 'card';
+  d.innerHTML = '<h2>🏆 Warcraft 擊毀排行榜</h2><div style="overflow-x:auto"><table><tr><th>名次</th><th>暱稱</th><th>勝場數</th><th>勝率</th></tr></table></div><p class="mut" style="margin:6px 0 0">依累計擊毀數排名（最多前 10 名）；勝率＝累計勝場數 ÷ 總遊戲場次。</p>';
+  const t = d.querySelector('table');
+  data.forEach(x => { const tr = t.insertRow(); [x.pos, x.nickname, x.wins, Math.round(x.wins / x.games * 100) + '%'].forEach(v => { tr.insertCell().textContent = v; }); });
+  $('#app').append(d);
 }
 async function createUser() {
   if (!pwOk($('#n_pw').value)) return fail(PW_MSG);
