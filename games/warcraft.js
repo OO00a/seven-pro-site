@@ -609,14 +609,16 @@ function mkMap(s){mapC=document.createElement('canvas');mapC.width=mapC.height=W
 function snd(f,d,ty,v,sl){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=ty||'square';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(Math.max(30,f+(sl||0)),t+d);g.gain.setValueAtTime(v||.04,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start();o.stop(t+d)}catch{}}
 // ---- 介面 / 連線 ----
 function menu(){K={};inG=0;ex=0;$('mm').style.display='none';$('lv').style.display='none';$('dmsg').style.display='none';$('sb').textContent='';hud.textContent='';bx.style.display='';
- bx.innerHTML=`<b>Warcraft</b>　選擇模式<select id=wc-md onchange=Warcraft._.mOpt()><option value=solo>單人對戰AI軍團<option value=watch>AI對戰觀賞<option value=replay>重播上一場紀錄</select><div id=wc-eo style=font-size:13px><label><input type=checkbox id=wc-esc style=width:auto;margin-right:6px ${escOn?'checked':''} onchange=Warcraft._.setEsc(this.checked)>艦艇開啟護航</label></div><div id=wc-dw style=font-size:13px>日夜：<select id=wc-dn onchange=Warcraft._.setDn(this.value)>${DNN.map((n,i)=>`<option value=${i} ${dnSel==i?'selected':''}>${n}`).join('')}</select></div><div id=wc-wo style=display:none>AI陣營數：<select id=wc-wn><option>2<option>3<option>4</select></div><div style=font-size:13px>預設視角：<select id=wc-dv onchange=Warcraft._.setDV(this.value)><option value=0>鳥瞰<option value=1 ${DV?'selected':''}>駕駛艙</select>　<span style=font-size:12px>戰鬥中按 V 可暫時切換</span></div><button onclick=Warcraft._.trainMenu()>訓練AI</button><button id=wc-go onclick=Warcraft._.join()>進入</button>${opt.onExit?'<button onclick=Warcraft._.exit()>返回遊戲室</button>':''}<div style=font-size:12px>${trainedInfo?trainedInfo+'，用於「AI對戰觀賞」':''}</div>`}
+ bx.innerHTML=`<b>Warcraft</b>　${opt.coins?`代幣：${opt.coins()}<br>`:''}選擇模式<select id=wc-md onchange=Warcraft._.mOpt()><option value=solo>單人對戰AI軍團<option value=watch>AI對戰觀賞<option value=replay>重播上一場紀錄</select><div id=wc-eo style=font-size:13px><label><input type=checkbox id=wc-esc style=width:auto;margin-right:6px ${escOn?'checked':''} onchange=Warcraft._.setEsc(this.checked)>艦艇開啟護航</label></div><div id=wc-dw style=font-size:13px>日夜：<select id=wc-dn onchange=Warcraft._.setDn(this.value)>${DNN.map((n,i)=>`<option value=${i} ${dnSel==i?'selected':''}>${n}`).join('')}</select></div><div id=wc-wo style=display:none>AI陣營數：<select id=wc-wn><option>2<option>3<option>4</select></div><div style=font-size:13px>預設視角：<select id=wc-dv onchange=Warcraft._.setDV(this.value)><option value=0>鳥瞰<option value=1 ${DV?'selected':''}>駕駛艙</select>　<span style=font-size:12px>戰鬥中按 V 可暫時切換</span></div><button onclick=Warcraft._.trainMenu()>訓練AI</button><button id=wc-go onclick=Warcraft._.join()>進入（1代幣，重播免費）</button>${opt.onExit?'<button onclick=Warcraft._.exit()>返回遊戲室</button>':''}<div style=font-size:12px>${trainedInfo?trainedInfo+'，用於「AI對戰觀賞」':''}</div>`}
  // ---- 訓練畫面 ----
  let job=null;
  let pick0=null; // 進入訓練畫面前選好的模式與設定
  function trainMenu(){pick0={t:'join',mode:$('md').value,nt:+$('wn').value,dn:+$('dn').value,esc:$('esc').checked};
-  bx.style.display='';bx.innerHTML=`<b>訓練選項</b><div style=font-size:13px>訓練成果用於「AI對戰觀賞」，重新整理網頁後就會消失。</div><button onclick=Warcraft._.direct()>直接開始（不訓練）</button>${LEVELS.map(([n,g,p,o],i)=>`<button onclick=Warcraft._.trainStart(${i})>${n}（${g*p*o*2+Math.min(5,p)*o*2}場）</button>`).join('')}${trainedInfo?`<div style=font-size:13px>${trainedInfo}，再次訓練會接著改良。</div>`:''}<button onclick=Warcraft._.back()>返回</button>`}
- function direct(){send(pick0)}
- function trainStart(level){const esc=pick0.esc; // 護航規則沿用選單勾選
+  bx.style.display='';bx.innerHTML=`<b>訓練選項</b>${opt.coins?`<div>代幣：${opt.coins()}</div>`:''}<div style=font-size:13px>訓練成果用於「AI對戰觀賞」，重新整理網頁後就會消失。中途停止不退代幣，進入遊戲另扣1代幣。</div><button onclick=Warcraft._.direct()>直接開始（不訓練，1代幣）</button>${LEVELS.map(([n,g,p,o],i)=>`<button onclick=Warcraft._.trainStart(${i})>${n}（${g*p*o*2+Math.min(5,p)*o*2}場，${i+1}代幣）</button>`).join('')}${trainedInfo?`<div style=font-size:13px>${trainedInfo}，再次訓練會接著改良。</div>`:''}<button onclick=Warcraft._.back()>返回</button>`}
+ function direct(){enter(pick0)}
+ async function trainStart(level){const esc=pick0.esc; // 護航規則沿用選單勾選
+  if(typeof Worker=='undefined')return alert('此瀏覽器不支援訓練');
+  if(job||!await pay(level?'warcraft_train2':'warcraft_train'))return;
   bx.innerHTML='<b>訓練中</b><progress id=wc-tp max=1 value=0 style=width:100%></progress><div id=wc-tt style=font-size:13px>準備中…</div><button onclick=Warcraft._.trainStop()>停止訓練</button>';
   const fail=e=>{bx.innerHTML='<b>無法訓練</b><div id=wc-te2 style=font-size:13px></div><button onclick=Warcraft._.back()>返回選單</button>';$('te2').textContent=e.message};
   let j;try{j=job=train({level,esc},p=>{if(job!==j||!$('tp'))return;$('tp').value=p.done/p.total;const left=p.done?Math.ceil(p.sec/p.done*(p.total-p.done)):0;
@@ -624,7 +626,12 @@ function menu(){K={};inG=0;ex=0;$('mm').style.display='none';$('lv').style.displ
   j.promise.then(()=>{if(job!==j)return;job=null;Sim.setPool(trained);bx.innerHTML='<b>訓練完成</b><div style=font-size:13px>選擇「AI對戰觀賞」即可看到訓練成果。</div><button onclick=Warcraft._.back()>返回選單</button>'},e=>{if(job!==j)return;job=null;fail(e)})}
  function trainStop(){if(job){job.stop();job=null}Sim.setPool(trained);menu()}
 function mOpt(){const v=$('md').value;$('wo').style.display=v=='watch'?'':'none';$('eo').style.display=$('dw').style.display=v=='replay'?'none':''}
-function join(){send({t:'join',mode:$('md').value,nt:+$('wn').value,dn:+$('dn').value,esc:$('esc').checked})}
+// ---- 代幣：價格由資料庫的 insert_coin 決定，這裡只傳項目名稱 ----
+let paying=0,gone=0,lastMode='';
+async function pay(item){if(!opt.charge)return true;if(paying)return false;paying=1;let ok=false;
+ try{ok=await opt.charge(item)}catch(e){alert(e.message||e)}paying=0;return ok&&!gone}
+async function enter(c){lastMode=c.mode;if(c.mode=='replay'||await pay('warcraft'))send(c)} // 重播免費
+function join(){enter({t:'join',mode:$('md').value,nt:+$('wn').value,dn:+$('dn').value,esc:$('esc').checked})}
 function leaveWatch(){send({t:'leave'});menu()}
 function dep(t){showP=0;send({t:'dep',type:t,load:ldOf()})}
 function toggleCap(){cap=!cap;hud.style.display=$('sb').style.display=cap?'':'none'} // F1：字幕(HUD/計分)顯示切換
@@ -632,7 +639,7 @@ let exi=0;function escOpen(){ex=1;exi=0;document.activeElement.blur();exDraw()}
 function exDraw(){const hl=i=>exi==i?'style="background:#4cf;color:#000"':'';bx.style.display='';bx.innerHTML=`<b>確定離開戰場嗎？</b><button ${hl(0)} onclick=Warcraft._.escClose()>繼續遊戲</button><button ${hl(1)} onclick=Warcraft._.escLeave()>離開</button>`}
 function escClose(){ex=0;last='';bx.style.display='none'} // 關閉後由繪製迴圈依目前狀態重建對話框
 function escLeave(){ex=0;send({t:'leave'});menu()}
-function rst(){send({t:'restart'})}
+async function rst(){if(lastMode=='replay'||await pay('warcraft'))send({t:'restart'})}
 function cancel(){showP=0;last='';bx.style.display='none'}
 const WL=[['torp','魚雷'],['aa','對空炮'],['gun','對陸炮']],UT=[['plane','戰鬥機(空對空＋空對地×10)'],['heli','直升機(炸彈+空對地×10)'],['ship','艦艇']];let pi=0,wsel=2; // wsel=被取消核取(放棄)的艦艇武器
 const ldOf=()=>WL.map(w=>w[0]).filter((_,i)=>i!=wsel);
@@ -666,7 +673,7 @@ function recv(m){
  else if(key!=last){const o=last&&JSON.parse(last)[2];last=key;
   if(st.over&&gm=='watch'){bx.style.display='';bx.innerHTML=`<b>${tnm(st.over-1)}隊獲勝！</b><button onclick=Warcraft._.leaveWatch()>返回選單</button>`;if(!o)[0,1,2].forEach(i=>setTimeout(()=>snd(440+i*220,.2,'triangle',.06),i*200))}
   else if(st.over){const w=st.over-1==me.tm;bx.style.display='';
-   bx.innerHTML=`<b>${w?'勝利！':'戰敗'}</b><button onclick=Warcraft._.rst()>重新開始</button><button onclick=Warcraft._.escLeave()>返回選單</button>`;
+   bx.innerHTML=`<b>${w?'勝利！':'戰敗'}</b><button onclick=Warcraft._.rst()>重新開始${lastMode=='replay'?'':'（1代幣）'}</button><button onclick=Warcraft._.escLeave()>返回選單</button>`;
 if(!o)[0,1,2].forEach(i=>setTimeout(()=>snd(w?440+i*220:440-i*110,.2,'triangle',.06),i*200))}
   else if(gm=='watch')bx.style.display='none';else if(!me.u||showP)panel();else bx.style.display='none'}};
 // ---- 輸入 ----
@@ -852,14 +859,14 @@ menu();draw();
  glob.Warcraft._={direct,trainMenu,trainStart,trainStop,back:menu,exit:()=>opt.onExit&&opt.onExit(),join,leaveWatch,mOpt,pick,dep,wpick,cancel,escClose,escLeave,rst,setDV,setEsc:v=>{escOn=v},setDn:v=>{dnSel=+v}};
  const api={play(c={}){send({mode:'solo',nt:2,dn:0,esc:false,...c,t:'join'});if(inG)bx.style.display='none',last=''},
   menu(){link.leave();menu()},getLastLog:link.getLastLog,
-  destroy(){if(job){job.stop();job=null}link.leave();timers.forEach(clearInterval);cancelAnimationFrame(raf);off.forEach(f=>f());ac&&ac.close();root.remove();style.remove();active=null}};
+  destroy(){gone=1;if(job){job.stop();job=null}link.leave();timers.forEach(clearInterval);cancelAnimationFrame(raf);off.forEach(f=>f());ac&&ac.close();root.remove();style.remove();active=null}};
  return active=api}
 const Warcraft={start,Game:Sim.Game,GD:Sim.GD,SIMV:Sim.SIMV,WATCH_TK:Sim.WATCH_TK,_:{}};
 glob.Warcraft=Warcraft;
 if(typeof window!='undefined'){let game=null,ov='';
- (glob.Games=glob.Games||{}).warcraft={name:'WarCraft',icon:'⚔️',desc:'海陸空對戰AI軍團，或觀賞AI互打。免代幣。',
+ (glob.Games=glob.Games||{}).warcraft={name:'WarCraft',icon:'⚔️',desc:'海陸空對戰AI軍團，或觀賞AI互打。',
   mount(el,api){ov=document.body.style.overflow;document.body.style.overflow='hidden';
-   game=start({container:el,name:api.me()?.nickname||'',onExit:()=>{location.hash='#game'}})},
+   game=start({container:el,coins:()=>api.me()?.coins??0,charge:async item=>!!await api.insertCoin(item),name:api.me()?.nickname||'',onExit:()=>{location.hash='#game'}})},
   unmount(){if(!game)return;game.destroy();game=null;document.body.style.overflow=ov}}}
 if(typeof module!='undefined'&&module.exports)module.exports=Warcraft;
 })(typeof window!='undefined'?window:globalThis);
