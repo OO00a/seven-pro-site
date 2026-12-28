@@ -344,7 +344,7 @@ async function gameRoom(name) {
   const GM = window.Games || {}, g = name && GM[name];
   if (!g) {
     $('#app').innerHTML = `<div class="card"><h2>🎮 遊戲室</h2><div id="coinbox" style="font-size:1.1rem;margin-bottom:6px">${coinText()}</div>
-      <p class="mut">代幣取得方式：張貼文章 +3 枚、回覆他人的文章 +1 枚（不會因為刪文或智慧點而收回）；彈珠台滿排另有 5 枚獎勵。每個遊戲投 1 枚代幣才能玩（WarCraft 的基礎訓練 200 場為 2 枚；套圈圈 1 枚 15 環、5 枚 100 環）。</p>
+      <p class="mut">代幣取得方式：張貼文章 +3 枚、回覆他人的文章 +1 枚（自行刪除文章扣回 3 枚、刪除回覆他人文章的回覆扣回 1 枚，代幣不足無法刪除；不因智慧點而收回）；彈珠台滿排另有 5 枚獎勵。每個遊戲投 1 枚代幣才能玩（WarCraft 的基礎訓練 200 場為 2 枚；套圈圈 1 枚 15 環、5 枚 100 環）。</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${Object.entries(GM).map(([k, v]) =>
         `<a href="#game/${k}" style="display:block;padding:16px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:var(--ink)"><div style="font-size:2rem">${v.icon}</div><b>${esc(v.name)}</b><div class="mut">${esc(v.desc)}</div></a>`).join('') || '<span class="mut">找不到遊戲檔案，請確認 games 資料夾（platformer.js、pinball.js、warcraft.js、ring-toss.js）已和 index.html 一起上傳。</span>'}</div></div>`;
     return;
@@ -431,7 +431,7 @@ function privacy() {
     <p><b>訂便當：</b>只有名單內的使用者與管理員可以使用。結算前，一般使用者只看得到自己的訂單；負責人與管理員看得到全部；結算後，名單內的人都看得到訂購單。</p>
     <p><b>首頁公開內容：</b>管理員可以把公告或文章置於首頁，未登入的訪客也看得到。置於首頁的內容不顯示作者，系統會自動以 * 遮蔽偵測到的個人資訊（電子郵件、電話、身分證字號、使用者編號等），但無法保證完全偵測。</p>
     <p><b>私訊功能的停用：</b>超級管理員可因違規（例如騷擾他人）停用某位使用者的私訊功能。停用期間，該使用者無法開啟自己的私訊；私訊內容不會因此被管理員看到。每次停用或恢復，系統都會記錄對象、時間、操作的超級管理員與原因，只有超級管理員查得到。</p>
-    <p><b>代幣與使用限制：</b>張貼文章、回覆他人的文章可獲得代幣，用於遊戲室，不因刪文或智慧點而收回。為避免洗版，一般使用者每小時最多張貼 1 篇文章、回覆 2 次、寄出 1 封私訊（管理員不受限）。系統通知由管理員寄出，收件人看到的寄件人為「系統通知」。</p>
+    <p><b>代幣與使用限制：</b>張貼文章、回覆他人的文章可獲得代幣，用於遊戲室，自行刪除文章扣回 3 枚、刪除回覆他人文章的回覆扣回 1 枚，代幣不足時無法刪除；不因智慧點而收回。為避免洗版，一般使用者每小時最多張貼 1 篇文章、回覆 2 次、寄出 1 封私訊（管理員不受限）。系統通知由管理員寄出，收件人看到的寄件人為「系統通知」。</p>
     <p><b>智慧點：</b>討論區每篇文章與回覆的總智慧點，所有能瀏覽的人都看得到；你個人給了誰多少，只有你自己看得到。你在「我的資料」可以看到別人給你的總和。管理員可以匯出「誰給了誰多少智慧點」的彙總資料（不含針對哪一則內容），管理員無法修改任何人的智慧點。私訊與公告沒有智慧點。</p></div>`;
 }
 
@@ -555,12 +555,12 @@ async function digest(id, flag) { const { error } = await sb.rpc('set_digest', {
 async function delThread(id, bid) {
   const msg = isAdmin()
     ? '管理員刪除會連同所有回覆整篇刪除，並返還這篇文章與所有回覆已獲得的智慧點評價。無法復原。\n\n確定刪除？'
-    : '刪除後，這篇文章獲得的智慧點評價會全部收回（歸 0）。\n\n若已有人回覆，回覆會保留，這篇文章的標題會變成「正文已刪除，仍有回復串」，其他人回覆所獲得的智慧點不會返還。\n\n已收錄精華區的文章無法刪除。\n\n確定刪除？';
+    : '刪除文章會扣回 3 枚代幣，代幣不足無法刪除。\n\n刪除後，這篇文章獲得的智慧點評價會全部收回（歸 0）。\n\n若已有人回覆，回覆會保留，這篇文章的標題會變成「正文已刪除，仍有回復串」，其他人回覆所獲得的智慧點不會返還。\n\n已收錄精華區的文章無法刪除。\n\n確定刪除？';
   if (!confirm(msg)) return;
   const { error } = await sb.rpc('delete_thread', { tid: id }); error ? fail(error) : (location.hash = '#b/' + bid);
 }
 async function delReply(rid, tid) {
-  if (!confirm('刪除這則回覆後，它獲得的智慧點評價也會一併收回。確定刪除？')) return;
+  if (!confirm((isAdmin() ? '' : '刪除回覆他人文章的回覆會扣回 1 枚代幣，代幣不足無法刪除。\n\n') + '刪除這則回覆後，它獲得的智慧點評價也會一併收回。確定刪除？')) return;
   const { error } = await sb.rpc('delete_reply', { rid }); error ? fail(error) : thread(tid);
 }
 
