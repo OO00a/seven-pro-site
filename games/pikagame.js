@@ -240,7 +240,7 @@ const run=gen;await(m==1?game1:game2)();
 if(run===gen){busy=false;lock(false);$('cfg').open=true;$('msg').textContent+='（再玩一局需再投 1 枚代幣）'}}
 
 window.Games=window.Games||{};
-window.Games.pikagame={name:'PIKAGAME 卡牌遊戲',icon:'⚡',desc:'一人對電腦的紙牌遊戲，仿九九與仿橋牌兩種玩法',
+window.Games.pikagame={name:'PIKAGAME 卡牌遊戲',icon:'⚡',desc:'皮卡丘牌卡趣味桌遊',
 mount(box,gameApi){
 api=gameApi;gen++;busy=false;Z=null;starter=0;
 wide=box.closest('main');if(wide)wide.style.maxWidth='1200px';
